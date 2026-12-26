@@ -109,6 +109,12 @@ fun OneBrowserApp(manager: TabManager, onPrivateOnScreen: (Boolean) -> Unit) {
         onPrivateOnScreen(privateOnScreen)
         onDispose {}
     }
+    // A link from another app shows its page, also when Settings or the tabs were open.
+    LaunchedEffect(manager.linksOpened) {
+        if (manager.linksOpened == 0) return@LaunchedEffect
+        showShields = false
+        screen = Screen.Browser
+    }
     if (screen == Screen.Browser && tab.isPrivate && manager.privateLocked) {
         PrivateLockScreen(manager)
         return
@@ -219,6 +225,7 @@ private fun BrowserScreen(
                 tab.loadError != null -> ErrorPage(tab.loadError!!) { manager.reload(tab) }
                 tab.url == null && !tab.isLoading -> StartPage(manager = manager, tab = tab)
             }
+            tab.appQuestion?.let { AppQuestionDialog(it) { open -> manager.answerAppQuestion(tab, open) } }
             FindBar(manager, tab, Modifier.align(Alignment.TopCenter))
             if (tab.scriptsOffForLeak) {
                 NoticeBar(

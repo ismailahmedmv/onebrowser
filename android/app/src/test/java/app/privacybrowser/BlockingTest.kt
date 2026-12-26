@@ -83,8 +83,8 @@ class AddressParserTest {
             assertEquals(engine.displayName, "a&b c", uri.getQueryParameter("q"))
         }
         assertEquals(SearchEngine.Ecosia, SearchEngine.fromKey("ecosia"))
-        assertEquals(SearchEngine.Google, SearchEngine.fromKey("unknown"))
-        assertEquals(SearchEngine.Google, SearchEngine.fromKey(null))
+        assertEquals(SearchEngine.DuckDuckGo, SearchEngine.fromKey("unknown"))
+        assertEquals(SearchEngine.DuckDuckGo, SearchEngine.fromKey(null))
     }
 }
 

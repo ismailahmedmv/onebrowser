@@ -104,10 +104,14 @@ class MainActivity : ComponentActivity(), PageHost {
     /** Opens an http or https link that another app sent, in a new tab. */
     private fun openLink(intent: Intent?) {
         if (intent?.action != Intent.ACTION_VIEW) return
+        // Coming back from Recents can bring the link that started the app once more.
+        if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return
         val uri = intent.data ?: return
         val scheme = uri.scheme?.lowercase()
         if (scheme != "http" && scheme != "https") return
-        tabs.newDefaultTab(uri.toString())
+        // A video that fills the screen would cover the new page.
+        if (fullScreenView != null) exitFullScreenOnBack.handleOnBackPressed()
+        tabs.openFromOtherApp(uri.toString())
     }
 
     private val sleepCheck = object : Runnable {

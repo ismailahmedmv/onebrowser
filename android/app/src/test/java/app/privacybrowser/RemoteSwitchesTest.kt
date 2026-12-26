@@ -1,6 +1,7 @@
 package app.privacybrowser
 
 import androidx.test.core.app.ApplicationProvider
+import app.privacybrowser.blocking.ListKeys
 import app.privacybrowser.blocking.ListUpdater
 import app.privacybrowser.blocking.RemoteSwitches
 import java.io.File
@@ -33,18 +34,19 @@ class RemoteSwitchesTest {
         assertTrue(RemoteSwitches(context).isOn(RemoteSwitches.YOUTUBE))
     }
 
-    private val manifest = """{"format": 1, "switches": {"videoAds": false}, "files": {}}"""
+    private val manifest = """{"format": 1, "built": "2026-12-26T10:00:00Z", "switches": {"videoAds": false}, "files": {}}"""
+    private val signer = SignedList()
 
     @Test fun changedSwitchesAreReportedOnceADay() {
         val asked = mutableListOf<String>()
-        val lists = ListUpdater(context) { _, url, dest ->
+        val lists = ListUpdater(context, signer.keys) { _, url, dest ->
             asked += url
-            File(dest).writeText(manifest)
+            File(dest).writeText(signer.sign(manifest))
         }
         assertEquals(ListUpdater.Changes(lists = false, switches = true), lists.updateIfDue())
         assertFalse(lists.switches.isOn(RemoteSwitches.VIDEO_ADS))
         assertEquals(ListUpdater.Changes(), lists.updateIfDue())
-        assertEquals(1, asked.size)
+        assertEquals(ListUpdater.BASE + "manifest.signed", asked.single())
         val tomorrow = System.currentTimeMillis() + ListUpdater.INTERVAL_MS + 1
         assertEquals("the same switches again", ListUpdater.Changes(), lists.updateIfDue(tomorrow))
         assertEquals(2, asked.size)
@@ -52,10 +54,10 @@ class RemoteSwitchesTest {
 
     @Test fun switchesCountWhenAListFailsToDownload() {
         var tries = 0
-        val lists = ListUpdater(context) { id, _, dest ->
+        val lists = ListUpdater(context, signer.keys) { id, _, dest ->
             tries++
             if (id != "lists-manifest") error("offline")
-            File(dest).writeText(manifest.replace("\"files\": {}", "\"files\": {\"android/filters.txt\": {\"sha256\": \"00\"}}"))
+            File(dest).writeText(signer.sign(manifest.replace("\"files\": {}", "\"files\": {\"android/filters.txt\": {\"sha256\": \"00\"}}")))
         }
         val now = System.currentTimeMillis()
         assertEquals(ListUpdater.Changes(lists = false, switches = true), lists.updateIfDue(now))
@@ -65,5 +67,34 @@ class RemoteSwitchesTest {
         assertEquals(2, tries)
         lists.updateIfDue(now + 2 * 3_600_000)
         assertEquals(4, tries)
+    }
+
+    /** What a check a day later makes of [file]: the switches that are off after it. */
+    private fun afterReading(file: String, day: Int, keys: ListKeys = signer.keys): Set<String> {
+        val lists = ListUpdater(context, keys) { _, _, dest -> File(dest).writeText(file) }
+        lists.updateIfDue(System.currentTimeMillis() + day * (ListUpdater.INTERVAL_MS + 1))
+        return lists.switches.off
+    }
+
+    @Test fun onlyASignedManifestThatIsntOlderCounts() {
+        val none = emptySet<String>()
+        assertEquals("not signed", none, afterReading(manifest, 0))
+        assertEquals("signed with another key", none, afterReading(SignedList().sign(manifest), 0))
+        assertEquals("no date", none, afterReading(signer.sign(manifest.replace("built", "made")), 0))
+        assertEquals("not a date", none, afterReading(signer.sign(manifest.replace("2026-12-26T10:00:00Z", "soon")), 0))
+        assertEquals(setOf("videoAds"), afterReading(signer.sign(manifest), 0))
+
+        val older = manifest.replace("12-26", "12-25").replace("videoAds", "youtube")
+        assertEquals("older", setOf("videoAds"), afterReading(signer.sign(older), 1))
+        val newer = manifest.replace("12-26", "12-27").replace("videoAds", "fingerprint")
+        assertEquals("newer", setOf("fingerprint"), afterReading(signer.sign(newer), 1))
+        assertEquals("the one before is old now", setOf("fingerprint"), afterReading(signer.sign(manifest), 2))
+    }
+
+    @Test fun withoutAKeyNothingIsDownloaded() {
+        val old = File(context.filesDir, "lists/set-1/android/filters.txt").apply { parentFile!!.mkdirs(); writeText("unsigned") }
+        val lists = ListUpdater(context, ListKeys(listOf("# no key yet"))) { _, _, _ -> error("asked") }
+        assertEquals(ListUpdater.Changes(), lists.updateIfDue())
+        assertFalse("lists from before signing are gone", old.exists())
     }
 }

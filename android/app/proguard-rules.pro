@@ -4,3 +4,5 @@
 # Tor runs through JNI and its control library.
 -keep class org.torproject.jni.** { *; }
 -keep class net.freehaven.tor.control.** { *; }
+# Lets Google Play's crash reports show the right lines, with the code map in the bundle.
+-keepattributes SourceFile,LineNumberTable

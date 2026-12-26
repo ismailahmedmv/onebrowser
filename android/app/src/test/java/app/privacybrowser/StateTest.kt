@@ -1,13 +1,16 @@
 package app.privacybrowser
 
+import android.app.role.RoleManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.os.Looper
+import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
 import app.privacybrowser.blocking.Blocker
 import app.privacybrowser.blocking.ListStore
 import app.privacybrowser.blocking.ListUpdater
 import app.privacybrowser.settings.AppSettings
+import app.privacybrowser.settings.DefaultBrowser
 import app.privacybrowser.settings.SearchEngine
 import java.io.File
 import java.time.Duration
@@ -29,7 +32,7 @@ private val context: Context get() = ApplicationProvider.getApplicationContext()
 class AppSettingsTest {
     @Test fun privacyDefaultsAreOn() {
         val settings = AppSettings(context)
-        assertEquals(SearchEngine.Google, settings.searchEngine)
+        assertEquals(SearchEngine.DuckDuckGo, settings.searchEngine)
         assertTrue(settings.blockTrackers)
         assertTrue(settings.blockTrackersNow)
         assertTrue(settings.blockPopups)
@@ -80,6 +83,19 @@ class AppSettingsTest {
         assertTrue(settings.popupsBlocked("secret.example", isPrivate = true))
     }
 
+    @Test fun aChosenGoogleStays() {
+        AppSettings(context).searchEngine = SearchEngine.Google
+        assertEquals(SearchEngine.Google, AppSettings(context).searchEngine)
+    }
+
+    @Test fun strongerVideoAdsIsOffForEverybodyAtFirst() {
+        val prefs = context.getSharedPreferences("coral_settings", 0)
+        prefs.edit().putBoolean("blockYouTubeAds", true).putBoolean("blockVideoAds", true).commit()
+        assertFalse(AppSettings(context).strongerVideoAds)
+        AppSettings(context).strongerVideoAds = true
+        assertTrue(AppSettings(context).strongerVideoAds)
+    }
+
     @Test fun videoAdsTakesItsFirstValueFromTheOldSetting() {
         val prefs = context.getSharedPreferences("coral_settings", 0)
         assertTrue(AppSettings(context).blockVideoAds)
@@ -88,6 +104,16 @@ class AppSettingsTest {
         AppSettings(context).blockVideoAds = true
         assertTrue(AppSettings(context).blockVideoAds)
         assertTrue(prefs.getBoolean("blockVideoAds", false))
+    }
+
+    @Test fun theOldCrashReportChoiceIsForgotten() {
+        val prefs = context.getSharedPreferences("coral_settings", 0)
+        prefs.edit().putBoolean("sendCrashReports", true).commit()
+        val left = listOf(File(context.filesDir, "INSTALLATION"), File(context.cacheDir, "sentry/1/report"))
+        left.forEach { it.parentFile!!.mkdirs(); it.writeText("x") }
+        AppSettings(context)
+        assertFalse(prefs.contains("sendCrashReports"))
+        left.forEach { assertFalse(it.path, it.exists()) }
     }
 
     @Test fun settingsAreSaved() {
@@ -105,6 +131,29 @@ class AppSettingsTest {
         assertFalse(reloaded.blockTrackersNow)
         assertEquals(listOf("a.com", "b.com"), reloaded.shieldsDownSites)
         assertEquals(12, reloaded.totalBlocked)
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+class DefaultBrowserTest {
+    private val roles get() = shadowOf(context.getSystemService(RoleManager::class.java))
+
+    @Config(sdk = [35])
+    @Test fun asksThroughAndroidsRole() {
+        assertFalse(DefaultBrowser.isOneBrowser(context))
+        assertEquals("the phone has no such role", Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS, DefaultBrowser.chooser(context, ask = true).action)
+        roles.addAvailableRole(RoleManager.ROLE_BROWSER)
+        assertEquals("android.app.role.action.REQUEST_ROLE", DefaultBrowser.chooser(context, ask = true).action)
+        assertEquals(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS, DefaultBrowser.chooser(context, ask = false).action)
+        roles.addHeldRole(RoleManager.ROLE_BROWSER)
+        assertTrue(DefaultBrowser.isOneBrowser(context))
+        assertEquals("to change it back", Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS, DefaultBrowser.chooser(context, ask = true).action)
+    }
+
+    @Config(sdk = [28])
+    @Test fun olderPhonesOpenTheDefaultAppsSettings() {
+        assertTrue("the only app here that opens links", DefaultBrowser.isOneBrowser(context))
+        assertEquals(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS, DefaultBrowser.chooser(context, ask = true).action)
     }
 }
 
@@ -155,11 +204,10 @@ class BlockerTest {
         .filter { it.startsWith("D\t") || it.startsWith("T\t") }.map { it.substring(2) }
 
     private fun download(filters: String?, cosmetic: String?) {
-        val folder = File(context.filesDir, "lists")
-        folder.deleteRecursively()
+        File(context.filesDir, "signed-lists").deleteRecursively()
         val files = listOfNotNull(filters?.let { ListStore.FILTERS to it }, cosmetic?.let { ListStore.COSMETIC to it }).toMap()
         val source = File(context.cacheDir, "source").apply { mkdirs() }
-        ListStore(folder).install(files.mapValues { (_, text) -> sha(source, text) }) { name ->
+        ListStore.of(context).install(files.mapValues { (_, text) -> sha(source, text) }) { name ->
             File(source, "file").apply { writeText(files.getValue(name)) }
         }
     }
