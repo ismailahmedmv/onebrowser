@@ -18,22 +18,24 @@ tabs. None of these has been measured on a device.
 | Ad boxes hidden | Yes | Yes | Yes |
 | Pop-ups and pop-unders blocked | Yes | Yes | Yes |
 | Tracking links cleaned, HTTPS Only | Yes | Yes | Yes |
-| Cookie pop-ups rejected | Yes | Yes | No |
-| Fingerprint protection | Yes | Yes | No |
+| Cookie pop-ups rejected | Yes | Yes | Yes |
+| Fingerprint protection | Yes | Yes | Yes |
 | Video ads ([how](blocking.md#video-ads)) | Yes | Yes, two settings | Yes |
 | Phishing and malware warnings | Yes | Yes | Yes |
 | Remote switches | Yes | Yes | Yes |
 | Private tabs, each sealed off | Yes | Yes, with a recent WebView | Yes |
-| Private tabs lock (Face ID, fingerprint) | Yes | Yes | No |
+| Private tabs lock (Face ID, fingerprint, Windows Hello) | Yes | Yes | Yes |
 | Private and proxied tabs ask before opening another app | Yes | Yes | Yes |
 | Clear when leaving | Yes | Yes | Yes |
 | Tab groups with their own cookies and country | Yes | Yes, with a recent WebView | Yes |
 | Country profiles and per-site rules | Yes | Yes | Yes |
 | Built-in Tor and bridges | Yes | Yes | Yes |
 | Private DNS | Yes | Yes | Yes |
-| Tabs come back after a restart, tab sleep | Yes | Yes | No |
-| Bookmarks, history | Yes | Yes | No |
-| Reader View, Find on Page, desktop mode | Yes | Yes | No |
+| Tabs come back after a restart | Yes | Yes | Yes |
+| Tab sleep | Yes | Yes | No |
+| Bookmarks, history | Yes | Yes | Yes |
+| Reader View, Find on Page | Yes | Yes | Yes |
+| Desktop mode | Yes | Yes | Not needed |
 | Downloads | Yes | Yes | WebView2's own |
 | Several windows, menu bar, tab sidebar | iPad and Mac | No | No |
 | Can be the default browser | Mac; iPhone and iPad once Apple allows it | Yes | Yes |

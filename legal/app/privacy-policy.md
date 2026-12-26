@@ -49,11 +49,11 @@ These reports say where in the app's code it stopped, with the version of the ap
 
 ## Camera, microphone, location and Face ID
 
-The app asks for camera, microphone or location access only when a website you are using asks for it, and passes it only to that website while you allow it. Face ID or fingerprint unlock for private tabs is checked by your device; the app never sees your biometric data.
+The app asks for camera, microphone or location access only when a website you are using asks for it, and passes it only to that website while you allow it. Face ID, fingerprint or Windows Hello unlock for private tabs is checked by your device; the app never sees your biometric data.
 
 ## Blocking and protection
 
-Blocking, video ad blocking, phishing warnings, cookie pop-up rejection and fingerprint protection all run on your device. (The Windows app blocks ads, trackers and video ads and warns about phishing; it doesn't have the other two.) One Browser's own phishing check compares the site you open against a downloaded list on the device; it never sends the address anywhere. The safe-browsing checks built into the system's page engine are separate and are described above. The app does not report which sites you visit or what it blocked.
+Blocking, video ad blocking, phishing warnings, cookie pop-up rejection and fingerprint protection all run on your device. One Browser's own phishing check compares the site you open against a downloaded list on the device; it never sends the address anywhere. The safe-browsing checks built into the system's page engine are separate and are described above. The app does not report which sites you visit or what it blocked.
 
 ## Children
 

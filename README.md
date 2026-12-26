@@ -9,7 +9,7 @@ What is built, and what has not been tried on a real device yet, is in [docs/pla
 - **Everyday:** tabs that come back after a restart, bookmarks, history, downloads, Reader View, Find on Page, desktop mode.
 - **Crash reports:** the app sends none. Apple, Google and Microsoft collect their own from people who share diagnostics.
 
-The Windows app is smaller: it has ad and tracker blocking, pop-up blocking, link cleaning, HTTPS Only, phishing warnings, private tabs, tab groups and the whole Network part, but not the other protections or the Everyday list.
+The Windows app has all of this, except that downloads use the page engine's own list and desktop mode isn't needed.
 
 ## Layout
 

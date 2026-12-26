@@ -56,8 +56,8 @@ try it, turn Tor on, wait up to a minute, and open check.torproject.org.
 
 **Private tabs** keep nothing after they are closed. (On older Android phones
 whose WebView can't keep tabs apart, they share cookies with normal tabs, and the
-app says so.) They can be locked with Face ID or a fingerprint; the device does
-that check. [Not on Windows.]
+app says so.) They can be locked with Face ID, a fingerprint or Windows Hello;
+the device does that check.
 
 **Camera, microphone and location** are used only when a website asks, and only
 after the person agrees.
