@@ -49,6 +49,8 @@
   <!-- Files the build script puts in windows/out/payload: the engine helper,
        Tor, the filter lists and the legal texts. -->
   <ItemGroup>
+    <!-- The keys the downloaded block lists must be signed with (shared by every app). -->
+    <Content Include="..\..\lists\list-keys.txt" Link="list-keys.txt" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\out\payload\**\*" Link="%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
