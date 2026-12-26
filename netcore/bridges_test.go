@@ -79,9 +79,12 @@ func TestWebTunnelBridge(t *testing.T) {
 		}}
 	}
 	pin := certiChainHashCalc.GenerateCertChainHash([][]byte{srv.Certificate().Raw})
-	body, err := fetch(client("secret", pin), "http://bridge.test/webtunnel")
-	if err != nil || body != "hello /webtunnel" {
-		t.Fatalf("webtunnel: %q %v", body, err)
+	// Often enough to meet the random greetings that need a second try.
+	for range 40 {
+		body, err := fetch(client("secret", pin), "http://bridge.test/webtunnel")
+		if err != nil || body != "hello /webtunnel" {
+			t.Fatalf("webtunnel: %q %v", body, err)
+		}
 	}
 
 	// Neither another certificate nor another path may get through.

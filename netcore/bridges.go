@@ -129,7 +129,7 @@ func (b *bridgeRunner) accept(l *pt.SocksListener, f base.ClientFactory, dial ba
 				conn.Reject()
 				return
 			}
-			remote, err := f.Dial("tcp", conn.Req.Target, dial, args)
+			remote, err := dialBridge(f, conn.Req.Target, dial, args)
 			if err != nil {
 				conn.Reject()
 				return
@@ -143,6 +143,18 @@ func (b *bridgeRunner) accept(l *pt.SocksListener, f base.ClientFactory, dial ba
 			go func() { io.Copy(conn, remote); done <- struct{}{} }()
 			<-done
 		}()
+	}
+}
+
+// WebTunnel's greeting is random, to blend in. Some are ones its TLS library
+// can't finish when the server picks X25519MLKEM768 (about one in ten), and Tor
+// would then wait before it tries again. A new try has a new greeting.
+func dialBridge(f base.ClientFactory, target string, dial base.DialFunc, args any) (net.Conn, error) {
+	for try := 1; ; try++ {
+		c, err := f.Dial("tcp", target, dial, args)
+		if err == nil || try == 5 || !strings.Contains(err.Error(), "unsupported curve") {
+			return c, err
+		}
 	}
 }
 
