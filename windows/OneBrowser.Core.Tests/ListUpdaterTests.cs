@@ -68,6 +68,24 @@ public sealed class ListUpdaterTests
 [TestClass]
 public sealed class SignedListTests
 {
+    [TestMethod]
+    public void ListsFromBeforeSigningAreDeleted()
+    {
+        var folder = Directory.CreateTempSubdirectory().FullName;
+        Directory.CreateDirectory(Path.Combine(folder, "common"));
+        File.WriteAllText(Path.Combine(folder, "common", "phishing.bin"), "old");
+        File.WriteAllText(Path.Combine(folder, "switches.json"), "{}");
+        Assert.IsTrue(ListUpdater.DiscardUnsigned(folder));
+        Assert.IsFalse(Directory.Exists(folder));
+
+        var signed = Directory.CreateTempSubdirectory().FullName;
+        File.WriteAllText(Path.Combine(signed, ".built"), "2026-12-26T00:00:00Z");
+        File.WriteAllText(Path.Combine(signed, "switches.json"), "{}");
+        Assert.IsFalse(ListUpdater.DiscardUnsigned(signed));
+        Assert.IsTrue(File.Exists(Path.Combine(signed, "switches.json")), "signed lists stay");
+        Assert.IsFalse(ListUpdater.DiscardUnsigned(Path.Combine(signed, "missing")));
+    }
+
     private sealed class Files(Dictionary<string, byte[]> files) : HttpMessageHandler
     {
         public int Asked { get; private set; }

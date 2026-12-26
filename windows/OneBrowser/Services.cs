@@ -56,6 +56,7 @@ public sealed class Services
         var settings = AppSettings.Load(Path.Combine(DataFolder, "settings.json"));
         // Before any browser opens its data folder.
         RunPendingClear(settings.ClearOnExit);
+        ListUpdater.DiscardUnsigned(UpdatedListsFolder);
         var blocker = new Blocker();
         _ = Task.Run(() => blocker.Load(ListsFolder, UpdatedListsFolder));
         var store = new NetworkStore(Path.Combine(DataFolder, "network"), new DpapiSealer());

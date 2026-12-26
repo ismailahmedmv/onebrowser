@@ -145,9 +145,11 @@ public sealed class EngineHost : IAsyncDisposable
 
     /// <summary>A port of its own for a sign-in name; <paramref name="wanted"/> is the port it had before.</summary>
     /// <remarks>With a password, the port only serves requests that carry it (any user name).</remarks>
-    public async Task<int> ListenAsAsync(string user, int wanted = 0, string? password = null, string? realm = null)
+    /// <remarks>With <paramref name="exact"/>, a taken <paramref name="wanted"/> port fails instead of picking another.</remarks>
+    public async Task<int> ListenAsAsync(string user, int wanted = 0, string? password = null, string? realm = null, bool exact = false)
     {
         var args = new JsonObject { ["user"] = user, ["port"] = wanted };
+        if (exact) args["exact"] = true;
         if (!string.IsNullOrEmpty(password))
         {
             args["password"] = password;

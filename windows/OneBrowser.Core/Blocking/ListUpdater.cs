@@ -39,6 +39,27 @@ public sealed partial class ListUpdater(string folder, HttpClient http, string b
     private string StampPath => Path.Combine(folder, ".updated");
     private string BuiltPath => Path.Combine(folder, ".built");
 
+    /// <summary>
+    /// Lists downloaded by a version from before signed lists have no ".built"
+    /// stamp, so nothing shows a signed manifest put them there: delete them
+    /// (switches and phishing list included) and use the bundled ones until
+    /// the next signed update. Returns true if something was deleted.
+    /// </summary>
+    public static bool DiscardUnsigned(string folder)
+    {
+        if (!Directory.Exists(folder) || File.Exists(Path.Combine(folder, ".built"))) return false;
+        if (!Directory.EnumerateFileSystemEntries(folder).Any()) return false;
+        try
+        {
+            Directory.Delete(folder, recursive: true);
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     public DateTimeOffset LastUpdate =>
         File.Exists(StampPath) && long.TryParse(File.ReadAllText(StampPath), out var t) ? DateTimeOffset.FromUnixTimeSeconds(t) : DateTimeOffset.MinValue;
 

@@ -29,6 +29,9 @@ public sealed class WebEnvironments(AppNetwork network, string dataFolder)
 
     public IEnumerable<string> Users => _environments.Keys;
 
+    /// <summary>The next tab for this sign-in name starts a new browser process (once the old one has closed).</summary>
+    public void Forget(string user) => _environments.Remove(user);
+
     private async Task<CoreWebView2Environment> CreateAsync(string user)
     {
         int port;

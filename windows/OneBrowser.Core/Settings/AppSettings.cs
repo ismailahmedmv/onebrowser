@@ -17,7 +17,7 @@ public sealed class AppSettings
     public bool HttpsOnly { get; set; } = true;
     /// <summary>Known phishing and malware sites show a warning first.</summary>
     public bool WarnDangerousSites { get; set; } = true;
-    /// <summary>A private or Tor tab asks before a link opens another app (which goes online directly).</summary>
+    /// <summary>A private tab, or one going out through Tor, a proxy or a server, asks before a link opens another app (which goes online directly).</summary>
     public bool AskBeforeOtherApps { get; set; } = true;
     /// <summary>"Block video ads": removes ads from video players on websites (tools/pagescripts).</summary>
     public bool BlockVideoAds { get; set; } = true;
