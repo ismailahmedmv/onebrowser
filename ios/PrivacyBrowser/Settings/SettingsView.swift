@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct SettingsView: View {
     @Environment(AppSettings.self) private var settings
@@ -18,6 +19,20 @@ struct SettingsView: View {
                         ForEach(SearchEngine.allCases) { engine in
                             Text(engine.name).tag(engine)
                         }
+                    }
+                }
+
+                if Platform.canBeDefaultBrowser {
+                    Section {
+                        if let link = Platform.defaultBrowserSettings {
+                            Button("Default Browser") { UIApplication.shared.open(link) }
+                        } else {
+                            Text("Default Browser")
+                        }
+                    } footer: {
+                        Text(Platform.isMac
+                             ? "To open links from other apps here, choose One Browser in System Settings > Desktop & Dock > Default web browser."
+                             : "Opens the Settings app. Choose One Browser there to open links from other apps here.")
                     }
                 }
 
@@ -111,14 +126,6 @@ struct SettingsView: View {
                     Text("Network")
                 } footer: {
                     Text("Use your own proxy or server, Tor and encrypted DNS. One Browser never sends your browsing through servers of its own.")
-                }
-
-                if CrashReporting.isAvailable {
-                    Section {
-                        Toggle("Send Crash Reports", isOn: $settings.sendCrashReports)
-                    } footer: {
-                        Text("When One Browser crashes, sends the developer what went wrong in the app's code, the app version and your device model. Never the sites you visit, what you type, your servers or your IP address.")
-                    }
                 }
 
                 Section("About") {

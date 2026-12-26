@@ -263,8 +263,16 @@ class CountryProfiles(context: Context, private val sealer: Sealer = KeystoreSea
         set(value) { bridgeModeKey = value.key }
     private var bridgeModeKey by stringPref(K_BRIDGES, BridgeMode.None.key)
     var customBridges by stringPref(K_CUSTOM_BRIDGES, "")
-    /** The Tor Project's built-in bridges as last fetched, newer than the ones in the app; "" before that. */
+    /** The Tor Project's built-in bridges as last fetched; "" before that. */
     var fetchedBridges by stringPref(K_FETCHED_BRIDGES, "")
+    /** The app version that fetched them. A later version comes with newer ones of its own. */
+    var fetchedBridgesVersion: Int
+        get() = prefs.getInt(K_FETCHED_BRIDGES_VERSION, 0)
+        set(value) = prefs.edit().putInt(K_FETCHED_BRIDGES_VERSION, value).apply()
+    /** When the app last asked for them, also if no answer came. */
+    var bridgesAskedAt: Long
+        get() = prefs.getLong(K_BRIDGES_ASKED, 0)
+        set(value) = prefs.edit().putLong(K_BRIDGES_ASKED, value).apply()
 
     private var rulesState by mutableStateOf(loadRules())
     val rules: List<SiteRule> get() = rulesState
@@ -478,6 +486,8 @@ class CountryProfiles(context: Context, private val sealer: Sealer = KeystoreSea
         const val K_BRIDGES = "torBridgeMode"
         const val K_CUSTOM_BRIDGES = "torCustomBridges"
         const val K_FETCHED_BRIDGES = "torBuiltinBridges"
+        const val K_FETCHED_BRIDGES_VERSION = "torBuiltinBridgesVersion"
+        const val K_BRIDGES_ASKED = "torBridgesAskedAt"
         const val K_DESKTOP = "desktopSites"
         const val K_GROUPS = "tabGroups"
     }

@@ -2,7 +2,6 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
-    id("io.sentry.android.gradle")
 }
 
 android {
@@ -16,8 +15,6 @@ android {
         versionCode = 2
         versionName = "0.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        val sentryDsn = (project.findProperty("sentryDsn") as String?).orEmpty()
-        buildConfigField("String", "SENTRY_DSN", "\"$sentryDsn\"")
         // What onecore.aar has (tools/build_netcore.sh). Without this, a 32-bit Intel
         // phone would get an app whose network engine is missing.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
@@ -58,6 +55,10 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("release")
+            // The bundle carries what Google Play needs to show real names in its own crash
+            // reports: R8's code map always, and with this the names in native libraries that
+            // weren't built without them.
+            ndk { debugSymbolLevel = "SYMBOL_TABLE" }
         }
     }
 
@@ -77,26 +78,6 @@ android {
     kotlinOptions { jvmTarget = "17" }
 }
 
-// Crash reports: the plugin only adds the ProGuard code map's ID to the app
-// and, when an upload token is set (tools/sentry-env.sh), uploads the map.
-// Everything else it can do (adding the SDK, tracing, source upload,
-// telemetry) is off; the SDK is pinned below.
-sentry {
-    org.set((findProperty("sentryOrg") as String?).orEmpty())
-    projectName.set((findProperty("sentryProject") as String?).orEmpty())
-    val token = System.getenv("SENTRY_AUTH_TOKEN").orEmpty()
-    authToken.set(token)
-    includeProguardMapping.set(true)
-    autoUploadProguardMapping.set(token.isNotEmpty())
-    uploadNativeSymbols.set(false)
-    includeNativeSources.set(false)
-    includeSourceContext.set(false)
-    includeDependenciesReport.set(false)
-    telemetry.set(false)
-    autoInstallation { enabled.set(false) }
-    tracingInstrumentation { enabled.set(false) }
-}
-
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2025.08.00")
     implementation(composeBom)
@@ -113,11 +94,6 @@ dependencies {
     implementation(files("libs/onecore.aar"))
     implementation("info.guardianproject:tor-android:0.4.9.18.1")
     implementation("info.guardianproject:jtorctl:0.4.5.7")
-
-    // Crash reports (settings/CrashReporting.kt), only when the user turns them on.
-    // ndk catches crashes in the native code (network engine, Tor).
-    implementation("io.sentry:sentry-android-core:8.68.0")
-    implementation("io.sentry:sentry-android-ndk:8.68.0")
 
     // Unit tests run on the computer; Robolectric supplies Uri and SharedPreferences.
     testImplementation("junit:junit:4.13.2")

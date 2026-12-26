@@ -27,6 +27,15 @@ final class WindowUI {
         store.selected?.takeSnapshot()
         showTabs = true
     }
+
+    /// Shows a link from another app, in place of any sheet.
+    func openFromOutside(_ url: URL) {
+        showTabs = false
+        showShields = false
+        showSettings = false
+        showLibrary = false
+        store.openFromOutside(url)
+    }
 }
 
 /// How a new window opens: normal, or with a private tab. Each request is
@@ -133,6 +142,15 @@ struct BrowserWindow: View {
             }
         }
         .onAppear(perform: makeStore)
+        // Links from other apps, when One Browser is the default browser.
+        .onOpenURL { url in
+            Task {
+                await AppStartup.cleared()
+                ui?.openFromOutside(url)
+            }
+        }
+        // They go to a window that's open, not to a new one each time.
+        .handlesExternalEvents(preferring: [], allowing: ["*"])
     }
 
     /// Private pages stay out of the window's name, which iOS and macOS keep and show.

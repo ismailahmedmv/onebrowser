@@ -54,7 +54,8 @@ final class AppSettings {
         /// The setting before it covered every site; its value is the first one of blockVideoAds.
         static let oldBlockYouTubeAds = "blockYouTubeAds"
         static let warnDangerousSites = "warnDangerousSites"
-        static let sendCrashReports = "sendCrashReports"
+        /// Earlier versions could send crash reports. This one can't, so the choice goes.
+        static let oldSendCrashReports = "sendCrashReports"
     }
 
     private let defaults: UserDefaults
@@ -119,15 +120,6 @@ final class AppSettings {
         didSet { defaults.set(warnDangerousSites, forKey: Key.warnDangerousSites) }
     }
 
-    /// Crash reports go to the developer to fix bugs (CrashReporting.swift).
-    /// Off unless the user turns it on; on at first in TestFlight builds.
-    var sendCrashReports: Bool {
-        didSet {
-            defaults.set(sendCrashReports, forKey: Key.sendCrashReports)
-            CrashReporting.apply(enabled: sendCrashReports)
-        }
-    }
-
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         defaults.register(defaults: [
@@ -140,9 +132,9 @@ final class AppSettings {
             Key.fingerprintProtection: true,
             Key.oldBlockYouTubeAds: true,
             Key.warnDangerousSites: true,
-            Key.sendCrashReports: CrashReporting.isTestFlight,
         ])
-        searchEngine = SearchEngine(rawValue: defaults.string(forKey: Key.searchEngine) ?? "") ?? .google
+        // Only a choice the person made is saved, so everyone else gets the default.
+        searchEngine = SearchEngine(rawValue: defaults.string(forKey: Key.searchEngine) ?? "") ?? .duckDuckGo
         blockTrackers = defaults.bool(forKey: Key.blockTrackers)
         blockPopups = defaults.bool(forKey: Key.blockPopups)
         cleanTrackingLinks = defaults.bool(forKey: Key.cleanTrackingLinks)
@@ -158,7 +150,7 @@ final class AppSettings {
         fingerprintProtection = defaults.bool(forKey: Key.fingerprintProtection)
         blockVideoAds = defaults.object(forKey: Key.blockVideoAds) as? Bool ?? defaults.bool(forKey: Key.oldBlockYouTubeAds)
         warnDangerousSites = defaults.bool(forKey: Key.warnDangerousSites)
-        sendCrashReports = defaults.bool(forKey: Key.sendCrashReports)
+        defaults.removeObject(forKey: Key.oldSendCrashReports)
     }
 
     /// Choices for sites made in private tabs: only private tabs follow them,

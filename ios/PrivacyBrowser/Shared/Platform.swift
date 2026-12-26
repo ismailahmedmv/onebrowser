@@ -11,6 +11,26 @@ enum Platform {
         #endif
     }()
 
+    /// Whether people can make One Browser their default browser. On iPhone
+    /// and iPad only with Apple's entitlement (DEFAULT_BROWSER in project.yml).
+    static let canBeDefaultBrowser: Bool = {
+        #if targetEnvironment(macCatalyst) || DEFAULT_BROWSER
+        true
+        #else
+        false
+        #endif
+    }()
+
+    /// Where the default browser is chosen on iPhone and iPad: the list of
+    /// default apps, or before iOS 18.3 this app's own page in Settings. Nil
+    /// on Mac, where the sandbox stops an app from asking for it and there's
+    /// no public link to the page.
+    @MainActor static var defaultBrowserSettings: URL? {
+        if isMac { return nil }
+        if #available(iOS 18.3, *) { return URL(string: UIApplication.openDefaultApplicationsSettingsURLString) }
+        return URL(string: UIApplication.openSettingsURLString)
+    }
+
     /// iPad and Mac show sites' desktop versions unless the user asks otherwise.
     @MainActor static var prefersDesktopSites: Bool {
         UIDevice.current.userInterfaceIdiom != .phone

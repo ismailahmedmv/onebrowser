@@ -1,6 +1,9 @@
 package app.privacybrowser.ui
 
+import android.content.ActivityNotFoundException
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -28,18 +31,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.privacybrowser.BuildConfig
 import app.privacybrowser.browser.TabManager
-import app.privacybrowser.settings.CrashReporting
+import app.privacybrowser.settings.DefaultBrowser
 import app.privacybrowser.settings.SearchEngine
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(manager: TabManager, onBack: () -> Unit, onOpenNetwork: () -> Unit = {}) {
     val settings = manager.settings
-    val context = LocalContext.current
     var chooseEngine by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     var about by remember { mutableStateOf<String?>(null) }
@@ -66,7 +69,8 @@ fun SettingsScreen(manager: TabManager, onBack: () -> Unit, onOpenNetwork: () ->
                 .padding(padding)
                 .verticalScroll(rememberScrollState()),
         ) {
-            SectionTitle("Search")
+            SectionTitle("Browser")
+            DefaultBrowserRow()
             ListItem(
                 headlineContent = { Text("Search engine") },
                 supportingContent = { Text(settings.searchEngine.displayName) },
@@ -105,6 +109,15 @@ fun SettingsScreen(manager: TabManager, onBack: () -> Unit, onOpenNetwork: () ->
                 settings.blockVideoAds = it
                 manager.applyPageScriptSettings()
             }
+            SwitchRow(
+                "Stronger video ad blocking",
+                settings.blockVideoAds && settings.strongerVideoAds,
+                "Also removes ads that one large video site builds into its own player. Does nothing for other video sites.",
+                enabled = settings.blockVideoAds,
+            ) {
+                settings.strongerVideoAds = it
+                manager.applyPageScriptSettings()
+            }
             SwitchRow("Warn about dangerous sites", settings.warnDangerousSites) { settings.warnDangerousSites = it }
 
             SectionTitle("Tabs and data")
@@ -139,21 +152,6 @@ fun SettingsScreen(manager: TabManager, onBack: () -> Unit, onOpenNetwork: () ->
                 supportingContent = { Text("Cookies, cache and site data from normal tabs") },
                 modifier = Modifier.clickable { confirmClear = true },
             )
-
-            if (CrashReporting.isAvailable) {
-                SectionTitle("Help fix bugs")
-                SwitchRow("Send crash reports", settings.sendCrashReports) {
-                    settings.sendCrashReports = it
-                    CrashReporting.apply(context, it)
-                }
-                Text(
-                    "When One Browser crashes, sends the developer what went wrong in the app's code, the app version " +
-                        "and your device model. Never the sites you visit, what you type, your servers or your IP address.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                )
-            }
 
             SectionTitle("Network")
             val network = manager.network
@@ -221,6 +219,32 @@ fun SettingsScreen(manager: TabManager, onBack: () -> Unit, onOpenNetwork: () ->
     }
 }
 
+/** Shows whether One Browser is the default browser, and opens Android's way to choose it. */
+@Composable
+private fun DefaultBrowserRow() {
+    val context = LocalContext.current
+    var isDefault by remember { mutableStateOf(DefaultBrowser.isOneBrowser(context)) }
+    // After a few no's Android stops showing its question, so the next tap opens its settings instead.
+    var asked by remember { mutableStateOf(false) }
+    val chooser = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        isDefault = DefaultBrowser.isOneBrowser(context)
+    }
+    ListItem(
+        headlineContent = { Text("Default browser") },
+        supportingContent = {
+            Text(if (isDefault) "One Browser is your default browser" else "Open links from other apps in One Browser")
+        },
+        modifier = Modifier.clickable {
+            try {
+                chooser.launch(DefaultBrowser.chooser(context, ask = !asked))
+            } catch (_: ActivityNotFoundException) {
+                // A phone without this settings page.
+            }
+            asked = true
+        },
+    )
+}
+
 @Composable
 private fun SectionTitle(text: String) {
     Text(
@@ -232,11 +256,17 @@ private fun SectionTitle(text: String) {
 }
 
 @Composable
-private fun SwitchRow(label: String, checked: Boolean, summary: String? = null, onChange: (Boolean) -> Unit) {
+private fun SwitchRow(
+    label: String,
+    checked: Boolean,
+    summary: String? = null,
+    enabled: Boolean = true,
+    onChange: (Boolean) -> Unit,
+) {
     ListItem(
         headlineContent = { Text(label) },
         supportingContent = summary?.let { { Text(it) } },
-        trailingContent = { Switch(checked = checked, onCheckedChange = onChange) },
-        modifier = Modifier.clickable { onChange(!checked) },
+        trailingContent = { Switch(checked = checked, onCheckedChange = onChange, enabled = enabled) },
+        modifier = Modifier.clickable(enabled = enabled) { onChange(!checked) }.alpha(if (enabled) 1f else 0.38f),
     )
 }

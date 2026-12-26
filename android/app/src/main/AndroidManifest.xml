@@ -24,8 +24,6 @@
         android:usesCleartextTraffic="true">
         <!-- Cleartext above is for http:// pages, which WebView refuses without it. HTTPS only (on by
              default) still asks first, and the app's own requests all use https. -->
-        <!-- Crash reports start only when the user turns them on (CrashReporting.kt). -->
-        <meta-data android:name="io.sentry.auto-init" android:value="false" />
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode|fontScale|fontWeightAdjustment|locale|layoutDirection|colorMode"

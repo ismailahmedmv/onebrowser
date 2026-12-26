@@ -1,6 +1,7 @@
 package app.privacybrowser
 
 import android.content.Context
+import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import app.privacybrowser.browser.DesktopMode
 import app.privacybrowser.network.AppNetwork
@@ -12,6 +13,7 @@ import app.privacybrowser.network.DnsPreset
 import app.privacybrowser.network.GroupColour
 import app.privacybrowser.network.NoBridges
 import app.privacybrowser.network.TabGroup
+import app.privacybrowser.network.TorAssets
 import app.privacybrowser.network.ProfileKind
 import app.privacybrowser.network.Sealer
 import app.privacybrowser.network.SiteRule
@@ -26,6 +28,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** Stands in for the Android Keystore, which Robolectric doesn't have. */
@@ -224,8 +227,58 @@ class CountryProfilesTest {
     @Test fun fetchedBridgesAreKept() {
         store.bridgeMode = BridgeMode.Snowflake
         store.fetchedBridges = """{"snowflake":["snowflake 192.0.2.3:80 FP url=https://x/"]}"""
+        store.fetchedBridgesVersion = BuildConfig.VERSION_CODE
         val later = CountryProfiles(context, PlainSealer(), "test_network")
         assertEquals(listOf("snowflake 192.0.2.3:80 FP url=https://x/"), AppNetwork(context, later).bridgeLines())
+    }
+
+    private fun bridge(n: Int) = "snowflake 192.0.2.$n:80 FP url=https://x/"
+    private fun list(n: Int) = """{"snowflake":["${bridge(n)}"]}"""
+
+    @Test fun bridgesInANewerAppBeatOldFetchedOnes() {
+        store.bridgeMode = BridgeMode.Snowflake
+        val network = AppNetwork(context, store, fetchBridges = { list(3) })
+        assertTrue(network.refreshBridges())
+        assertEquals(listOf(bridge(3)), network.bridgeLines())
+        // The next version of the app: its own list, or the old one if it came without any.
+        store.fetchedBridgesVersion = BuildConfig.VERSION_CODE - 1
+        val own = TorAssets.builtinBridges(context, "snowflake", "", newer = false)
+        assertEquals(own.ifEmpty { listOf(bridge(3)) }, network.bridgeLines())
+    }
+
+    /** How often Tor was moved to other bridges. */
+    private var moved = 0
+
+    /** What a launch does about bridges. Returns how often it asked for them. */
+    private fun launch(answer: () -> String): Int {
+        var asked = 0
+        AppNetwork(context, store, fetchBridges = { asked++; answer() }).refreshBridgesIfDue { moved++ }
+        Thread.getAllStackTraces().keys.filter { it.name == "onebrowser-bridges" }.forEach { it.join(5_000) }
+        shadowOf(Looper.getMainLooper()).idle()
+        return asked
+    }
+
+    @Test fun builtInBridgesRefreshOnceADayWhileInUse() {
+        assertEquals("Tor is off", 0, launch { list(3) })
+        store.torEnabled = true
+        assertEquals("no bridges", 0, launch { list(3) })
+        store.bridgeMode = BridgeMode.Custom
+        assertEquals("their own", 0, launch { list(3) })
+        store.bridgeMode = BridgeMode.Snowflake
+        assertEquals(1, launch { list(3) })
+        assertEquals(list(3), store.fetchedBridges)
+        assertEquals(1, moved)
+        assertEquals("not twice a day", 0, launch { list(4) })
+        store.bridgesAskedAt -= 86_400_000
+        assertEquals(1, launch { error("offline") })
+        assertEquals("the old ones stay", list(3), store.fetchedBridges)
+        assertEquals("also after no answer", 0, launch { list(4) })
+        store.bridgesAskedAt -= 86_400_000
+        assertEquals(1, launch { list(3) })
+        assertEquals("the same ones again", 1, moved)
+        store.bridgesAskedAt = System.currentTimeMillis() + 90 * 86_400_000L
+        assertEquals("the clock was wrong", 1, launch { list(4) })
+        assertEquals(2, moved)
     }
 
     @Test fun groupsAreSavedAndBecomeEngineAliases() {

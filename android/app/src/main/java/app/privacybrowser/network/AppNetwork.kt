@@ -1,7 +1,10 @@
 package app.privacybrowser.network
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import androidx.webkit.WebViewFeature
+import app.privacybrowser.BuildConfig
 
 /** A Tor bridge is wanted, but there is none to use. */
 class NoBridges(message: String) : Exception(message)
@@ -16,6 +19,7 @@ class AppNetwork(
     val profiles: CountryProfiles = CountryProfiles(context),
     val engine: NetworkEngine = NetworkEngine(),
     val tor: TorManager = TorManager(context),
+    private val fetchBridges: () -> String = { onecore.Onecore.builtinBridges() },
 ) {
     /**
      * True when each country profile gets its own WebView profile (cookies,
@@ -76,13 +80,45 @@ class AppNetwork(
         BridgeMode.None -> emptyList()
         BridgeMode.Custom -> profiles.customBridges.lines().map(String::trim).filter(String::isNotEmpty)
             .ifEmpty { throw NoBridges("Paste your own bridges first, or pick another choice under Bridges.") }
-        else -> TorAssets.builtinBridges(context, profiles.bridgeMode.key, profiles.fetchedBridges.ifEmpty { null })
-            .ifEmpty { throw NoBridges("There are no built-in bridges of this type yet. Tap Get newer bridges, or paste your own.") }
+        else -> TorAssets.builtinBridges(
+            context, profiles.bridgeMode.key, profiles.fetchedBridges,
+            newer = profiles.fetchedBridgesVersion == BuildConfig.VERSION_CODE,
+        ).ifEmpty { throw NoBridges("There are no built-in bridges of this type yet. Tap Get newer bridges, or paste your own.") }
     }
 
     /** Asks Tor's Moat service for fresh bridges. Call off the main thread. */
     fun refreshBridges(): Boolean = runCatching {
-        profiles.fetchedBridges = onecore.Onecore.builtinBridges()
+        profiles.bridgesAskedAt = System.currentTimeMillis()
+        profiles.fetchedBridges = fetchBridges()
+        profiles.fetchedBridgesVersion = BuildConfig.VERSION_CODE
         true
     }.getOrDefault(false)
+
+    /**
+     * Asks for fresh bridges if Tor uses the built-in ones and the last time
+     * was a day or more ago, and moves Tor to them ([onChange]) if they
+     * changed. Call once at launch, on the main thread.
+     */
+    fun refreshBridgesIfDue(onChange: () -> Unit = ::apply) {
+        val before = builtinBridgesInUse() ?: return
+        // A time in the future comes from a clock that was wrong then.
+        if (System.currentTimeMillis() - profiles.bridgesAskedAt in 0 until BRIDGES_INTERVAL_MS) return
+        Thread({
+            if (refreshBridges()) Handler(Looper.getMainLooper()).post {
+                val now = builtinBridgesInUse()
+                if (now != null && now != before) onChange()
+            }
+        }, "onebrowser-bridges").start()
+    }
+
+    /** The built-in bridges Tor should be using now, or null when it uses none or the person's own. */
+    private fun builtinBridgesInUse(): Set<String>? {
+        val builtin = profiles.bridgeMode != BridgeMode.None && profiles.bridgeMode != BridgeMode.Custom
+        if (!profiles.torEnabled || !builtin) return null
+        return runCatching { bridgeLines().toSet() }.getOrDefault(emptySet())
+    }
+
+    private companion object {
+        const val BRIDGES_INTERVAL_MS = 86_400_000L
+    }
 }

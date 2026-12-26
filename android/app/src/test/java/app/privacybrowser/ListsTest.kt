@@ -1,5 +1,6 @@
 package app.privacybrowser
 
+import app.privacybrowser.blocking.ListKeys
 import app.privacybrowser.blocking.ListStore
 import app.privacybrowser.blocking.ListUpdater
 import app.privacybrowser.blocking.PhishingList
@@ -18,13 +19,13 @@ import java.nio.file.Files
 
 class ListsTest {
     /** The same format as onebrowser-lists/tools/build_phishing.py. */
-    private fun listOf(vararg hosts: String): ByteArray {
+    private fun phishingFile(vararg hosts: String): ByteArray {
         val sorted = hosts.map(PhishingList::hash).sortedWith { a, b -> java.lang.Long.compareUnsigned(a, b) }
         return ByteBuffer.allocate(sorted.size * 8).apply { sorted.forEach(::putLong) }.array()
     }
 
     @Test fun phishingMatchesHostAndParents() {
-        val list = PhishingList(listOf("evil-login.example", "phish.test", "a.b.bad.org"))
+        val list = PhishingList(phishingFile("evil-login.example", "phish.test", "a.b.bad.org"))
         assertEquals(3, list.size)
         assertTrue(list.contains("evil-login.example"))
         assertTrue(list.contains("www.evil-login.example"))
@@ -43,6 +44,36 @@ class ListsTest {
         assertFalse(ListUpdater.isSafe("android/../../x"))
         assertFalse(ListUpdater.isSafe("/etc/passwd"))
         assertFalse(ListUpdater.isSafe("android/sub/x"))
+    }
+
+    private val signed = File("../../tools/testdata/manifest.signed").readBytes()
+    private val testKey = File("../../tools/testdata/list-test-key.txt").readLines()
+
+    @Test fun signedFileOpensWithItsKeyOnly() {
+        assertTrue(ListKeys(testKey).open(signed)!!.startsWith("{\"built\":\"2027-01-04T05:00:00Z\""))
+        val other = SignedList()
+        assertNull(ListKeys(listOf(other.publicKey)).open(signed))
+        assertTrue("any key may match", ListKeys(listOf("not a key", other.publicKey) + testKey).open(signed) != null)
+        assertNull(ListKeys(emptyList()).open(signed))
+    }
+
+    @Test fun changedOrUnsignedFilesDontOpen() {
+        val keys = ListKeys(testKey)
+        for (i in listOf(10, signed.indexOf('\n'.code.toByte()) + 1, signed.size - 1)) {
+            assertNull("byte $i", keys.open(signed.copyOf().also { it[i] = (it[i] + 1).toByte() }))
+        }
+        assertNull(keys.open(signed + 10))
+        assertNull(keys.open(ByteArray(0)))
+        assertNull(keys.open("{\"format\": 1}".toByteArray()))
+        assertNull(keys.open("\n{\"format\": 1}".toByteArray()))
+    }
+
+    /** A typing mistake in the shared key file would leave the app without updates. */
+    @Test fun everyLineInTheKeyFileIsAKey() {
+        File("../../lists/list-keys.txt").readLines().map(String::trim).filter { it.isNotEmpty() && !it.startsWith("#") }
+            .forEach { assertFalse(it, ListKeys(listOf(it)).isEmpty) }
+        assertFalse(ListKeys(testKey).isEmpty)
+        assertTrue(ListKeys(listOf("# only a comment", "")).isEmpty)
     }
 
     private val temp = Files.createTempDirectory("lists").toFile()

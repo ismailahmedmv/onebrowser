@@ -74,6 +74,14 @@ public sealed class BrowserTab
     public event Action<BrowserTab, CoreWebView2NewWindowRequestedEventArgs>? NewWindowWanted;
     /// <summary>A pop-up was stopped; the address is what it wanted to open.</summary>
     public event Action<BrowserTab, string>? PopupBlocked;
+    /// <summary>
+    /// A private or Tor tab's page wants to open another app. The handler
+    /// asks, and opens the address itself if allowed (WebView2 is told not to).
+    /// </summary>
+    public event Action<BrowserTab, CoreWebView2LaunchingExternalUriSchemeEventArgs>? OtherAppWanted;
+
+    /// <summary>A private tab, or one that goes out through Tor: another app would skip that.</summary>
+    public bool IsSensitive => IsPrivate || _services.Network.EffectiveProfile(CountryId, GroupId).Id == OneBrowser.Core.Network.CountryProfile.TorId;
     public event Action<BrowserTab, bool>? FullScreenChanged;
     /// <summary>A web page finished loading, or its title arrived: for history (normal tabs only).</summary>
     public event Action<BrowserTab>? PageVisited;
@@ -120,6 +128,8 @@ public sealed class BrowserTab
         core.NavigationCompleted += OnNavigationCompleted;
         core.DOMContentLoaded += OnDomContentLoaded;
         core.NewWindowRequested += OnNewWindowRequested;
+        core.BasicAuthenticationRequested += OnBasicAuthenticationRequested;
+        core.LaunchingExternalUriScheme += OnLaunchingExternalUriScheme;
         core.DocumentTitleChanged += (_, _) =>
         {
             Title = Clean(core.DocumentTitle, Url);
@@ -224,6 +234,34 @@ public sealed class BrowserTab
 
     /// <summary>Locked private tabs hide their page until Windows Hello unlocks them.</summary>
     public void SetHidden(bool hidden) => View.Visibility = hidden ? Microsoft.UI.Xaml.Visibility.Collapsed : Microsoft.UI.Xaml.Visibility.Visible;
+
+    /// <summary>
+    /// A private tab's profile (cookies, cache, site data) is deleted from
+    /// disk now, not just at the next start. WebView2 finishes the job when
+    /// the browser process exits, and keeps trying at later starts if a file
+    /// is held open.
+    /// </summary>
+    public void DeletePrivateData()
+    {
+        if (!IsPrivate || _core == null) return;
+        try { _core.Profile.Delete(); }
+        catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            // The start-up sweep removes it instead.
+            _services.LogError(e);
+        }
+    }
+
+    /// <summary>
+    /// The local port asks this browser for its password (once per profile);
+    /// a website's own sign-in prompt is left to WebView2's dialog.
+    /// </summary>
+    private void OnBasicAuthenticationRequested(CoreWebView2 sender, CoreWebView2BasicAuthenticationRequestedEventArgs e)
+    {
+        if (!_services.Network.IsFrontChallenge(e.Challenge)) return;
+        e.Response.UserName = OneBrowser.Core.Network.AppNetwork.FrontUser;
+        e.Response.Password = _services.Network.FrontPassword;
+    }
 
     public void Close()
     {
@@ -416,6 +454,14 @@ public sealed class BrowserTab
         {
             Open(message["open:".Length..]);
         }
+    }
+
+    private void OnLaunchingExternalUriScheme(CoreWebView2 sender, CoreWebView2LaunchingExternalUriSchemeEventArgs e)
+    {
+        // Other tabs get WebView2's own "open this app?" prompt.
+        if (!_services.Settings.AskBeforeOtherApps || !IsSensitive || OtherAppWanted == null) return;
+        e.Cancel = true;
+        OtherAppWanted(this, e);
     }
 
     private async void OnDomContentLoaded(CoreWebView2 sender, CoreWebView2DOMContentLoadedEventArgs e)

@@ -35,6 +35,9 @@ jobs:
       - name: Start the app and take a screenshot
         shell: pwsh
         run: ./tools/smoke_windows.ps1
+      - name: Install the Store package and start it
+        shell: pwsh
+        run: ./tools/smoke_msix_windows.ps1
       - name: Take Microsoft Store screenshots
         if: inputs.screenshots
         shell: pwsh
@@ -49,7 +52,9 @@ jobs:
         if: always()
         with:
           name: smoke-screenshot
-          path: windows/out/smoke.png
+          path: |
+            windows/out/smoke.png
+            windows/out/smoke-msix.png
           if-no-files-found: ignore
           retention-days: 7
       # The builds are large (about 350 MB with the .NET runtime), and private

@@ -6,32 +6,39 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
+import java.security.KeyFactory
 import java.security.MessageDigest
+import java.security.PublicKey
+import java.security.Signature
+import java.security.spec.X509EncodedKeySpec
+import java.time.Instant
+import java.util.Base64
 
 /**
  * Keeps the blocklists and the phishing list fresh. Once a day it reads the
- * small manifest from the public onebrowser-lists repo (rebuilt on the Mac
- * with tools/publish_lists.sh), takes the remote switches from it
- * (RemoteSwitches) and downloads only the files that changed, through the
- * network engine as "app", so the default country's route applies. Files
- * are checked against their SHA-256, and the new set replaces the old one
- * all at once (ListStore); until the first update, the lists bundled in the
- * app are used.
+ * small signed manifest from the public onebrowser-lists repo, checks that
+ * one of the app's own keys signed it (ListKeys), takes the remote switches
+ * from it (RemoteSwitches) and downloads only the files that changed, through
+ * the network engine as "app", so the default country's route applies. Files
+ * are checked against their SHA-256 in the manifest, and the new set replaces
+ * the old one all at once (ListStore); until the first update, the lists
+ * bundled in the app are used. Without a key in the app nothing is downloaded.
  */
 class ListUpdater internal constructor(
     private val context: Context,
+    private val keys: ListKeys = ListKeys.of(context),
     private val download: (id: String, url: String, dest: String) -> Unit,
 ) {
     constructor(context: Context, engine: NetworkEngine) : this(
         context,
-        { id, url, dest -> engine.download(id, NetworkEngine.APP_USER, url, "", dest) { _, _ -> } },
+        download = { id, url, dest -> engine.download(id, NetworkEngine.APP_USER, url, "", dest) { _, _ -> } },
     )
 
     /** What an update brought that open tabs need to know about. */
     data class Changes(val lists: Boolean = false, val switches: Boolean = false)
 
     private val store = ListStore.of(context)
-    private val prefs = context.getSharedPreferences("onebrowser_lists", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences("onebrowser_signed_lists", Context.MODE_PRIVATE)
     val switches = RemoteSwitches(context)
 
     val lastUpdate: Long get() = prefs.getLong(K_UPDATED, 0)
@@ -47,6 +54,9 @@ class ListUpdater internal constructor(
      * Blocks: call off the main thread.
      */
     fun updateIfDue(now: Long = System.currentTimeMillis()): Changes = synchronized(LOCK) {
+        // What versions before signed lists downloaded; nobody checked who made it.
+        File(context.filesDir, "lists").deleteRecursively()
+        if (keys.isEmpty) return Changes()
         if (now - lastUpdate < INTERVAL_MS || now - lastTry < RETRY_MS) return Changes()
         lastTry = now
         val before = switches.off
@@ -57,10 +67,15 @@ class ListUpdater internal constructor(
 
     private fun update(): Boolean {
         val temp = File(context.cacheDir, "lists-download").apply { mkdirs() }
-        val manifestFile = File(temp, "manifest.json")
-        download("lists-manifest", BASE + "manifest.json", manifestFile.path)
-        val manifest = JSONObject(manifestFile.readText())
+        val manifestFile = File(temp, "manifest.signed")
+        download("lists-manifest", BASE + "manifest.signed", manifestFile.path)
+        // Nothing in the file is read before its signature is checked.
+        val manifest = JSONObject(keys.open(manifestFile.readBytes()) ?: return false)
         if (manifest.optInt("format") != 1) return false
+        // An older manifest is properly signed too, but would bring back old lists and switches.
+        val built = runCatching { Instant.parse(manifest.getString("built")).epochSecond }.getOrNull() ?: return false
+        if (built < prefs.getLong(K_BUILT, 0)) return false
+        prefs.edit().putLong(K_BUILT, built).apply()
         val remote = manifest.optJSONObject("switches")
         switches.save(remote?.keys()?.asSequence()?.associateWith { remote.optBoolean(it, true) } ?: emptyMap())
         val files = manifest.getJSONObject("files")
@@ -76,10 +91,12 @@ class ListUpdater internal constructor(
     }
 
     companion object {
-        const val BASE = "https://raw.githubusercontent.com/ismailahmedmv/onebrowser-lists/main/v1/"
+        const val BASE = "https://raw.githubusercontent.com/ismailahmedmv/onebrowser-lists/published/v1/"
         const val INTERVAL_MS = 86_400_000L
         private const val RETRY_MS = 3_600_000L
         private const val K_UPDATED = "updated"
+        /** When the newest manifest accepted so far was built. */
+        private const val K_BUILT = "built"
         private val LOCK = Any()
 
         fun sha256(file: File): String {
@@ -97,6 +114,44 @@ class ListUpdater internal constructor(
 
         /** Only simple relative names, so a bad manifest can't write outside the folder. */
         fun isSafe(name: String): Boolean = Regex("^[a-z]+/[A-Za-z0-9._-]+$").matches(name) && !name.contains("..")
+    }
+}
+
+/**
+ * The public keys the lists must be signed with: the lines of list-keys.txt
+ * (lists/ in the repo), each a base64 SubjectPublicKeyInfo.
+ */
+class ListKeys(lines: List<String>) {
+    private val keys: List<PublicKey> = lines.map(String::trim).filter { it.isNotEmpty() && !it.startsWith("#") }.mapNotNull {
+        runCatching { KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(Base64.getDecoder().decode(it))) }.getOrNull()
+    }
+
+    val isEmpty: Boolean get() = keys.isEmpty()
+
+    /**
+     * The text of a signed file, or null if none of the keys signed it. Its
+     * first line is the base64 signature (ECDSA P-256 with SHA-256, DER) of
+     * every byte after that line.
+     */
+    fun open(file: ByteArray): String? {
+        val start = file.indexOf('\n'.code.toByte()) + 1
+        if (start == 0) return null
+        val signature = runCatching { Base64.getDecoder().decode(file.copyOf(start - 1)) }.getOrNull() ?: return null
+        val signed = keys.any { key ->
+            runCatching {
+                Signature.getInstance("SHA256withECDSA").run {
+                    initVerify(key)
+                    update(file, start, file.size - start)
+                    verify(signature)
+                }
+            }.getOrDefault(false)
+        }
+        return if (signed) String(file, start, file.size - start) else null
+    }
+
+    companion object {
+        fun of(context: Context) =
+            ListKeys(runCatching { context.assets.open("list-keys.txt").bufferedReader().readLines() }.getOrDefault(emptyList()))
     }
 }
 
@@ -170,7 +225,7 @@ class ListStore(private val folder: File) {
         const val COSMETIC = "android/cosmetic.txt"
         private const val PREFIX = "set-"
 
-        fun of(context: Context) = ListStore(File(context.filesDir, "lists"))
+        fun of(context: Context) = ListStore(File(context.filesDir, "signed-lists"))
     }
 }
 

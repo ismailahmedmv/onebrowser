@@ -114,7 +114,7 @@ public static class LinkCleaner
     }
 }
 
-/// <summary>The search engines on offer. Google is the default, as on the phones.</summary>
+/// <summary>The search engines on offer. DuckDuckGo is the default, as on the phones.</summary>
 public sealed record SearchEngine(string Key, string DisplayName, string Base)
 {
     public static readonly SearchEngine Google = new("google", "Google", "https://www.google.com/search");
@@ -125,7 +125,7 @@ public sealed record SearchEngine(string Key, string DisplayName, string Base)
 
     public static IReadOnlyList<SearchEngine> All { get; } = [DuckDuckGo, Startpage, Brave, Ecosia, Google];
 
-    public static SearchEngine FromKey(string? key) => All.FirstOrDefault(e => e.Key == key) ?? Google;
+    public static SearchEngine FromKey(string? key) => All.FirstOrDefault(e => e.Key == key) ?? DuckDuckGo;
 
     public string SearchUrl(string query) => Base + "?q=" + Uri.EscapeDataString(query);
 }

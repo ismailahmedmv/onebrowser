@@ -232,13 +232,17 @@ object TorAssets {
         files[0] to files[1]
     }.getOrNull()
 
-    fun builtinBridges(context: Context, transport: String, cached: String?): List<String> {
+    /**
+     * The built-in bridges of one type: the [fetched] ones if they're
+     * [newer] than the app, otherwise the ones in the app. The other list
+     * fills in if the first has none.
+     */
+    fun builtinBridges(context: Context, transport: String, fetched: String, newer: Boolean): List<String> {
         fun lines(json: String?) = runCatching {
             val array = org.json.JSONObject(json ?: "{}").optJSONArray(transport) ?: JSONArray()
             (0 until array.length()).map(array::getString)
         }.getOrDefault(emptyList())
-        return lines(cached).ifEmpty {
-            lines(runCatching { context.assets.open("tor-bridges.json").bufferedReader().readText() }.getOrNull())
-        }
+        val own = runCatching { context.assets.open("tor-bridges.json").bufferedReader().readText() }.getOrNull()
+        return if (newer) lines(fetched).ifEmpty { lines(own) } else lines(own).ifEmpty { lines(fetched) }
     }
 }

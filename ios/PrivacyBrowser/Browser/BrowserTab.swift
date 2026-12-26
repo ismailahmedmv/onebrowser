@@ -60,6 +60,11 @@ final class BrowserTab: NSObject, Identifiable {
     /// hold; a banner offers it in case it was wanted. Being the window
     /// WebKit made, it can still talk to this page then, as sign-ins do.
     private(set) var blockedPopup: BrowserTab?
+    /// A link to another app, waiting for the person's answer.
+    private(set) var appLink: AppLink?
+    /// False once a page has asked about an app link, until the person opens
+    /// the app, or opens or reloads a page here.
+    @ObservationIgnored private var mayAskAboutApps = true
     var snapshot: UIImage?
     /// Goes up when the tab gets a new web view, so the screen shows the new one.
     private(set) var webViewGeneration = 0
@@ -72,6 +77,13 @@ final class BrowserTab: NSObject, Identifiable {
     /// The ContentBlocker.generation of the rule lists in place; nil for none.
     @ObservationIgnored private var attachedRules: Int?
     @ObservationIgnored private var upgrade = HTTPSUpgrade()
+    /// The HTML file the person opened here, on Mac.
+    @ObservationIgnored private var openedFile: URL? {
+        didSet {
+            oldValue?.stopAccessingSecurityScopedResource()
+            _ = openedFile?.startAccessingSecurityScopedResource()
+        }
+    }
     /// The address LinkCleaner last opened, until a page opens.
     @ObservationIgnored private var cleanedURL: URL?
     @ObservationIgnored private var insecureHostsAllowed: Set<String> = []
@@ -138,11 +150,17 @@ final class BrowserTab: NSObject, Identifiable {
     // MARK: - Actions
 
     func load(_ url: URL) {
+        allowAppQuestion()
         loadError = nil
         lostProfileID = nil
         insecureFallback = nil
         upgrade = HTTPSUpgrade()
-        webView.load(URLRequest(url: url))
+        openedFile = url.isFileURL ? url : nil
+        if url.isFileURL {
+            webView.loadFileURL(url, allowingReadAccessTo: url)
+        } else {
+            webView.load(URLRequest(url: url))
+        }
     }
 
     func reload() {
@@ -151,6 +169,7 @@ final class BrowserTab: NSObject, Identifiable {
             store?.readProfilesAgain()
             return
         }
+        allowAppQuestion()
         loadError = nil
         lostProfileID = nil
         if webView.url == nil, let url { webView.load(URLRequest(url: url)) } else { webView.reload() }
@@ -261,7 +280,7 @@ final class BrowserTab: NSObject, Identifiable {
     /// memory. Private tabs and pop-ups never sleep: their cookies or their
     /// link to the opener would be lost.
     func sleep() {
-        guard let webView = madeWebView, !isPrivate, opener == nil, !webView.isLoading else { return }
+        guard let webView = madeWebView, !isPrivate, opener == nil, url?.isFileURL != true, !webView.isLoading else { return }
         restoreState = webView.interactionState as? Data
         restorePending = true
         close()
@@ -273,6 +292,8 @@ final class BrowserTab: NSObject, Identifiable {
 
     /// What's kept of this tab when the app closes.
     func savedTab() -> SavedTab {
+        // The app may read a file only until it quits.
+        if url?.isFileURL == true { return SavedTab(url: nil, title: "", profileID: profileID, groupID: groupID) }
         let state = (madeWebView?.interactionState as? Data) ?? restoreState
         return SavedTab(url: url, title: title, profileID: lostProfileID ?? profileID, groupID: groupID, state: state)
     }
@@ -535,11 +556,19 @@ extension BrowserTab: WKNavigationDelegate {
         let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
         let scheme = target.scheme?.lowercased() ?? ""
 
+        // Only the file the person opened, not one a page points to.
+        if target.isFileURL { return target.path == openedFile?.path ? .allow : .cancel }
+
         // Phone numbers, mail and App Store links open in their apps.
         if scheme != "http" && scheme != "https" && scheme != "about" && scheme != "blob" && scheme != "data" {
-            // Only when the person tapped a link, so pages can't launch apps by themselves.
+            // Only links do. A script that clicks on one looks just like a tap, though.
             if navigationAction.navigationType == .linkActivated {
-                _ = await UIApplication.shared.open(target)
+                let source = navigationAction.sourceFrame.securityOrigin.host
+                if asksBeforeApps(source) {
+                    askToOpen(target, from: source.isEmpty ? host : source)
+                } else {
+                    _ = await UIApplication.shared.open(target)
+                }
             }
             return .cancel
         }
@@ -601,12 +630,12 @@ extension BrowserTab: WKNavigationDelegate {
         return allowInTab(target)
     }
 
-    /// Lets a page load. In private tabs, and through a proxy or Tor, it stays
-    /// in the browser: a plain .allow lets WebKit hand a tapped link to the
-    /// site's own app, which would go out around the proxy or Tor. WebKit has
+    /// Lets a page load. In tabs that ask before opening apps it stays in the
+    /// browser: a plain .allow lets WebKit hand a tapped link to the site's
+    /// own app, which would go out around the proxy or Tor. WebKit has
     /// no public name for this policy (_WKNavigationActionPolicyAllowWithoutTryingAppLink).
     private func allowInTab(_ target: URL) -> WKNavigationActionPolicy {
-        guard isPrivate || usesProxy(for: target.host()) else { return .allow }
+        guard asksBeforeApps(target.host()) else { return .allow }
         return WKNavigationActionPolicy(rawValue: WKNavigationActionPolicy.allow.rawValue + 2) ?? .allow
     }
 
@@ -707,9 +736,64 @@ extension BrowserTab: WKNavigationDelegate {
     }
 }
 
+// MARK: - Links to other apps
+
+extension BrowserTab {
+    struct AppLink {
+        /// The site that wants to open it.
+        let site: String
+        let url: URL
+    }
+
+    /// Whether another app could give away what this tab hides: the tab is
+    /// private, or its page or one of these hosts goes through a proxy,
+    /// server or Tor. Then no app opens before the person agrees.
+    func asksBeforeApps(_ hosts: String?...) -> Bool {
+        isPrivate || ([host] + hosts).contains { usesProxy(for: $0) }
+    }
+
+    /// Asks the person about an app link. A page gets one question, not a row
+    /// of them, and a pop-up shares it with the page that opened it.
+    func askToOpen(_ link: URL, from site: String?) {
+        guard store?.selected === self, takeAppQuestion() else { return }
+        appLink = AppLink(site: site.map(Site.normalized) ?? "This page", url: link)
+    }
+
+    /// The person agreed.
+    func openAppLink(_ link: AppLink) {
+        allowAppQuestion()
+        UIApplication.shared.open(link.url)
+    }
+
+    func dismissAppLink() { appLink = nil }
+
+    /// Uses up the question. Returns false if a page already did.
+    private func takeAppQuestion() -> Bool {
+        if let opener { return opener.takeAppQuestion() }
+        defer { mayAskAboutApps = false }
+        return mayAskAboutApps
+    }
+
+    private func allowAppQuestion() {
+        appLink = nil
+        mayAskAboutApps = true
+        opener?.allowAppQuestion()
+    }
+}
+
 // MARK: - New windows
 
 extension BrowserTab: WKUIDelegate {
+    /// The menu for a link held down. iOS's own opens the page in Safari from
+    /// its preview, and phone and mail links straight in their apps. In tabs
+    /// that ask first, the menu has only WebKit's actions, without a preview.
+    func webView(
+        _ webView: WKWebView, contextMenuConfigurationFor elementInfo: WKContextMenuElementInfo
+    ) async -> UIContextMenuConfiguration? {
+        guard asksBeforeApps(elementInfo.linkURL?.host()) else { return nil }
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { UIMenu(children: $0) }
+    }
+
     func webView(
         _ webView: WKWebView,
         createWebViewWith configuration: WKWebViewConfiguration,
