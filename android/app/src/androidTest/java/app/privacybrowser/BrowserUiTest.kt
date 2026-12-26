@@ -19,6 +19,7 @@ class BrowserUiTest {
     @Test fun startsOnTheStartPage() {
         compose.onNodeWithText("One Browser").assertIsDisplayed()
         compose.onNodeWithText("Search or type a web address").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Menu and settings").performClick()
         compose.onNodeWithContentDescription("Back").assertIsNotEnabled()
         compose.onNodeWithContentDescription("Forward").assertIsNotEnabled()
     }

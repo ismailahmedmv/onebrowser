@@ -6,6 +6,11 @@ name: Android build
 # It uses GitHub's standard runner, which is free while the repo is public.
 on:
   workflow_dispatch:
+    inputs:
+      ui_only:
+        description: Only the UI and accessibility tests, after fixing one of them
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -40,15 +45,15 @@ jobs:
         working-directory: android
         run: ./gradlew --no-daemon :app:assembleDebug
       - name: Unit tests
-        if: steps.debug.outcome == 'success' && !cancelled()
+        if: steps.debug.outcome == 'success' && !cancelled() && !inputs.ui_only
         working-directory: android
         run: ./gradlew --no-daemon :app:testDebugUnitTest
       - name: Release bundle (not signed) and Android Lint
-        if: steps.debug.outcome == 'success' && !cancelled()
+        if: steps.debug.outcome == 'success' && !cancelled() && !inputs.ui_only
         working-directory: android
         run: ./gradlew --no-daemon --continue :app:bundleRelease :app:lintRelease
       - name: Native libraries fit Google Play's rules
-        if: steps.debug.outcome == 'success' && !cancelled()
+        if: steps.debug.outcome == 'success' && !cancelled() && !inputs.ui_only
         run: |
           tools/check_android_libs.sh android/app/build/outputs/apk/debug/app-debug.apk
           tools/check_android_libs.sh android/app/build/outputs/bundle/release/app-release.aab
