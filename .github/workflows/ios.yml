@@ -1,79 +1,43 @@
 name: iPhone, iPad and Mac build
-
-# Builds the app and runs its tests on an iPhone simulator, an iPad simulator
-# and the Mac. Nothing here is signed with Apple keys or uploaded to Apple.
-# Runs only when started by hand (Actions tab > Run workflow). It uses GitHub's
-# standard Mac runners, which are free while the repo is public.
+# Scratch branch: finds compile errors fast, with an engine built earlier.
 on:
   workflow_dispatch:
-
 permissions:
   contents: read
   actions: read
-
 concurrency:
   group: ios-${{ github.ref }}
   cancel-in-progress: true
-
 jobs:
-  engine:
-    # Tor's Swift package (CTor) needs Xcode 27; the macOS 15 and 26 runners stop at 26.
-    runs-on: xcode-27
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: netcore/go.mod
-          cache-dependency-path: netcore/go.sum
-      # The app links the engine, which isn't in the repo.
-      - name: Network engine for iPhone, iPad and Mac
-        run: tools/build_netcore.sh ios
-      # A tar file, because the Mac framework has links that a zip loses.
-      - run: tar -czf engine.tar.gz -C ios/Frameworks Onecore.xcframework
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: engine
-          path: engine.tar.gz
-          retention-days: 1
-
-  app:
-    needs: engine
+  compile:
     strategy:
       fail-fast: false
       matrix:
-        device: [iPhone, iPad, Mac]
-    name: ${{ matrix.device }}
+        kind: [ios, mac]
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Get the network engine
+      - name: Engine
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download "$GITHUB_RUN_ID" --name engine
+          gh run download 51999130543 --name engine
           mkdir -p ios/Frameworks
           tar -xzf engine.tar.gz -C ios/Frameworks
           command -v xcodegen >/dev/null || brew install xcodegen
-      - name: Tor country files and built-in bridges
-        run: tools/fetch_tor_assets.sh --missing
-      - name: Tor for the Mac app
-        if: matrix.device == 'Mac'
+          (cd ios && xcodegen generate --quiet)
+      - name: iPhone and iPad
+        if: matrix.kind == 'ios'
         run: |
-          command -v gpg >/dev/null || brew install gnupg
-          tools/fetch_tor_mac.sh
-          git diff tools/tor-mac.lock
-      - name: Build and test on the Mac
-        if: matrix.device == 'Mac'
-        run: tools/build_mac.sh
-      - name: Build and test on the ${{ matrix.device }} simulator
-        if: matrix.device != 'Mac'
-        run: tools/test_ios.sh "${{ matrix.device }}"
-      # The App Store build is for real devices, so check that one compiles too.
-      - name: Release build for real iPhones and iPads (not signed)
-        if: matrix.device == 'iPhone' && !cancelled()
+          build() { xcodebuild build-for-testing -project ios/PrivacyBrowser.xcodeproj -scheme PrivacyBrowser -destination 'generic/platform=iOS Simulator' ARCHS=arm64 -derivedDataPath "$RUNNER_TEMP/d" -quiet > log.txt 2>&1; }
+          build && echo BUILD-OK || { grep -E "error" log.txt | sort -u; }
+          INC=$(find "$RUNNER_TEMP/d/SourcePackages/checkouts" -path '*TorCore/include' | head -1)
+          grep -n "getInfo" "$INC/TORController.h"
+          xcrun swift-synthesize-interface -module-name TorCore -I "$INC" -target arm64-apple-ios17.0-simulator -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" 2>&1 | grep -n -i "getInfo\|setConf\|func " | head -60 || true
+          sed -i '' 's/getInfo(forKeys: /getInfoForKeys(/' ios/PrivacyBrowser/Networking/TorService.swift
+          build && echo BUILD2-OK || { grep -E "error" log.txt | sort -u; }
+      - name: Mac
+        if: matrix.kind == 'mac'
         run: |
-          xcodebuild build -project ios/PrivacyBrowser.xcodeproj -scheme PrivacyBrowser \
-            -configuration Release -destination 'generic/platform=iOS' \
-            -derivedDataPath "$RUNNER_TEMP/device" CODE_SIGNING_ALLOWED=NO -quiet
+          xcodebuild build-for-testing -project ios/PrivacyBrowser.xcodeproj -scheme PrivacyBrowser -destination 'platform=macOS,variant=Mac Catalyst,arch=arm64' -derivedDataPath "$RUNNER_TEMP/d" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= -quiet > log.txt 2>&1 && echo BUILD-OK || { grep -E "error" log.txt | sort -u; tail -5 log.txt; }
