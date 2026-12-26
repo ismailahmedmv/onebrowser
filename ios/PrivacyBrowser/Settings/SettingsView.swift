@@ -55,7 +55,7 @@ struct SettingsView: View {
                             Text("Block Video Ads")
                             Text("Removes ads from video players on websites.")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.quietText)
                         }
                     }
                     Toggle("Warn About Dangerous Sites", isOn: $settings.warnDangerousSites)

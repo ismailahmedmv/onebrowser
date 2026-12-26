@@ -117,7 +117,7 @@ struct PrivateDNSView: View {
                         ForEach(network.engine.dnsPresets) { preset in
                             VStack(alignment: .leading) {
                                 Text(preset.name)
-                                Text(preset.detail).font(.caption).foregroundStyle(.secondary)
+                                Text(preset.detail).font(.caption).foregroundStyle(Color.quietText)
                             }
                             .tag(preset.id)
                         }

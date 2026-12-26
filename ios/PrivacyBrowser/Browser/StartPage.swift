@@ -12,13 +12,14 @@ struct StartPage: View {
                     .font(.system(size: 52))
                     .foregroundStyle(isPrivate ? Color.purple : Color.accentColor)
                     .padding(.top, 80)
+                    .accessibilityHidden(true)
                 Text(isPrivate ? "Private Browsing" : "One Browser")
                     .font(.title.bold())
                 Text(isPrivate
                      ? "This tab keeps no history, cookies or site data. Closing it forgets everything."
                      : "Ads and trackers are blocked on every site.")
                     .font(.body)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.quietText)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 32)
                 if !isPrivate, settings.totalBlocked > 0 {

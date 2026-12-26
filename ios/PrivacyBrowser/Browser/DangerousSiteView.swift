@@ -9,11 +9,12 @@ struct DangerousSiteView: View {
             Image(systemName: "exclamationmark.shield.fill")
                 .font(.system(size: 56))
                 .foregroundStyle(.red)
+                .accessibilityHidden(true)
             Text("This site may be dangerous")
                 .font(.title2.bold())
             Text("\(tab.dangerWarning?.host() ?? "This site") is on a list of sites that steal passwords or card details, or spread malware. Going back is safest.")
                 .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.quietText)
             Button("Go Back") { tab.leaveDangerousSite() }
                 .buttonStyle(.borderedProminent)
                 .tint(.red)

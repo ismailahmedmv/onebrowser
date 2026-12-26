@@ -42,7 +42,7 @@ struct LicensesView: View {
                                     Text(item.name)
                                     Text(item.license)
                                         .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(Color.quietText)
                                 }
                             }
                         }
@@ -70,7 +70,7 @@ private struct LicenseTextView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 if let version = item.version {
-                    Text(version).font(.caption).foregroundStyle(.secondary)
+                    Text(version).font(.caption).foregroundStyle(Color.quietText)
                 }
                 if let url = URL(string: item.url) {
                     Link(item.url, destination: url).font(.footnote)

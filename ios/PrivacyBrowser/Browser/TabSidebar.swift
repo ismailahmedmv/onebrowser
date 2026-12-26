@@ -83,7 +83,7 @@ private struct TabRow: View {
                 if tab.profile.usesProxy {
                     Text("\(tab.profile.flag) \(tab.profile.name)")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.quietText)
                         .lineLimit(1)
                 }
             }

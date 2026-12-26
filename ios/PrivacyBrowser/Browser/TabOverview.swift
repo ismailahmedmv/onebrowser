@@ -164,7 +164,7 @@ private struct Chip: View {
             HStack(spacing: 6) {
                 if let colour { Circle().fill(colour).frame(width: 8, height: 8) }
                 Text(title)
-                if let count { Text("\(count)").foregroundStyle(.secondary) }
+                if let count { Text("\(count)").foregroundStyle(Color.quietText) }
             }
             .font(.subheadline.weight(.medium))
             .padding(.horizontal, 14)
@@ -187,7 +187,7 @@ private struct SectionHeader: View {
             Image(systemName: symbol).foregroundStyle(colour)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.headline)
-                Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                Text(subtitle).font(.caption).foregroundStyle(Color.quietText)
             }
             Spacer()
         }
@@ -224,7 +224,7 @@ private struct GroupSection: View {
             }
             if tabs.isEmpty {
                 Text("No open tabs. Logins are kept for next time.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(Color.quietText)
             } else {
                 TabGrid(tabs: tabs, dismiss: dismiss)
             }
@@ -306,7 +306,7 @@ struct NewTabSheet: View {
                         Label {
                             VStack(alignment: .leading) {
                                 Text("New Group…")
-                                Text("Pick a name, colour and country").font(.caption).foregroundStyle(.secondary)
+                                Text("Pick a name, colour and country").font(.caption).foregroundStyle(Color.quietText)
                             }
                         } icon: { Image(systemName: "plus.rectangle.on.folder") }
                     }
@@ -350,7 +350,7 @@ struct NewTabSheet: View {
             Label {
                 VStack(alignment: .leading) {
                     Text(title).foregroundStyle(.primary)
-                    if let detail { Text(detail).font(.caption).foregroundStyle(.secondary) }
+                    if let detail { Text(detail).font(.caption).foregroundStyle(Color.quietText) }
                 }
             } icon: { Image(systemName: symbol).foregroundStyle(tint) }
         }
@@ -468,6 +468,7 @@ private struct TabCard: View {
     let isSelected: Bool
     let onSelect: () -> Void
     let onClose: () -> Void
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         VStack(spacing: 6) {
@@ -482,6 +483,11 @@ private struct TabCard: View {
                     )
                     .contentShape(Rectangle())
                     .onTapGesture(perform: onSelect)
+                    // A button for VoiceOver, which can't use a tap gesture.
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(tab.profile.usesProxy ? "\(tab.displayTitle), \(tab.profile.name)" : tab.displayTitle)
+                    .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+                    .accessibilityAction(.default, onSelect)
                 Button(action: onClose) {
                     Image(systemName: "xmark.circle.fill")
                         .font(.title2)
@@ -495,8 +501,9 @@ private struct TabCard: View {
                 if tab.profile.usesProxy { Text(tab.profile.flag).font(.caption) }
                 Text(tab.displayTitle)
                     .font(.footnote)
-                    .lineLimit(1)
+                    .lineLimit(textSize.isAccessibilitySize ? 3 : 1)
             }
+            .accessibilityHidden(true)
         }
         .accessibilityElement(children: .contain)
     }

@@ -86,7 +86,7 @@ struct LibraryView: View {
         if !items.isEmpty {
             Text("Downloaded files are also in the Files app, under On My iPhone > One Browser > Downloads.")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.quietText)
         }
     }
 
@@ -97,7 +97,7 @@ struct LibraryView: View {
         } label: {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).lineLimit(1).foregroundStyle(.primary)
-                Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(detail).font(.caption).foregroundStyle(Color.quietText).lineLimit(1)
             }
         }
         .contextMenu {
@@ -141,7 +141,7 @@ private struct DownloadRow: View {
                 Text(item.fileName).lineLimit(1)
                 switch item.state {
                 case .running: ProgressView(value: item.fraction)
-                case .finished: Text("Downloaded").font(.caption).foregroundStyle(.secondary)
+                case .finished: Text("Downloaded").font(.caption).foregroundStyle(Color.quietText)
                 case .failed(let message): Text(message).font(.caption).foregroundStyle(.red)
                 }
             }

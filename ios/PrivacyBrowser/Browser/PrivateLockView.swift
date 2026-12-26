@@ -12,6 +12,7 @@ struct PrivateLockView: View {
             Image(systemName: "lock.fill")
                 .font(.system(size: compact ? 28 : 44))
                 .foregroundStyle(.purple)
+                .accessibilityHidden(true)
             Text("Private tabs are locked")
                 .font(.headline)
             HStack {
