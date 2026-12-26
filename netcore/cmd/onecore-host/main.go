@@ -139,6 +139,7 @@ func (h *host) call(method string, raw json.RawMessage) (any, error) {
 		DataDir        string          `json:"dataDir"`
 		GeoIPDir       string          `json:"geoipDir"`
 		Realm          string          `json:"realm"`
+		Exact          bool            `json:"exact"`
 		Options        string          `json:"options"`
 		Paused         bool            `json:"paused"`
 	}
@@ -167,7 +168,7 @@ func (h *host) call(method string, raw json.RawMessage) (any, error) {
 		if p.Password != "" {
 			h.fronts.setLock(p.Password, p.Realm)
 		}
-		port, err := h.fronts.listen(p.User, p.Port)
+		port, err := h.fronts.listen(p.User, p.Port, p.Exact)
 		if err != nil {
 			return nil, err
 		}

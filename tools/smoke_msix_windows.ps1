@@ -9,20 +9,22 @@
   the Store identity), trusts that certificate on this PC only for the test,
   and deletes both afterwards. The signed copy is never uploaded.
 
-  Used by the Windows CI run (needs an administrator shell). On your own PC
-  it changes the machine's trusted certificates while it runs.
+  Used by the Windows CI run (needs an administrator shell). It refuses to
+  run elsewhere unless started with -Force, and never on a PC where One
+  Browser is already installed: it trusts a certificate while it runs.
 #>
 param(
   [string] $MsixFolder = (Join-Path $PSScriptRoot '..\windows\out\msix'),
   [string] $Screenshot = (Join-Path $PSScriptRoot '..\windows\out\smoke-msix.png'),
   [string] $Arch = 'x64',
-  [int] $Seconds = 30
+  [int] $Seconds = 30,
+  [switch] $Force
 )
 $ErrorActionPreference = 'Stop'
 $work = Join-Path ([IO.Path]::GetTempPath()) ("onebrowser-msix-" + [Guid]::NewGuid().ToString('n'))
 New-Item -ItemType Directory $work | Out-Null
-$portableLog = Join-Path $env:LOCALAPPDATA 'OneBrowser\errors.log'
-if (Test-Path $portableLog) { Remove-Item $portableLog }
+if (-not $env:CI -and -not $Force) { throw 'This test installs and removes One Browser and trusts a temporary certificate. It runs on CI; on your own PC, add -Force.' }
+$started = Get-Date
 
 # The .msix itself: next to the upload, or inside the .msixupload (a zip).
 $msix = Get-ChildItem -Recurse $MsixFolder -Filter *.msix | Where-Object { $_.Name -like "*_$Arch*" } | Select-Object -First 1
@@ -50,6 +52,10 @@ $publisher = $manifest.Package.Identity.Publisher
 $name = $manifest.Package.Identity.Name
 $deps = @($manifest.Package.Dependencies.PackageDependency | ForEach-Object { $_.Name })
 Write-Host "Identity: $name, publisher $publisher. Needs: $($deps -join ', ')"
+if (Get-AppxPackage -Name $name) {
+  Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
+  throw "One Browser ($name) is already installed here; this test would remove it. Use a PC without it."
+}
 
 $cert = $null
 $trusted = $null
@@ -103,18 +109,20 @@ try {
   $g.Dispose(); $bmp.Dispose()
   Write-Host "Screenshot: $Screenshot"
 
-  $app = Get-Process -Name OneBrowser -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "*$($pkg.InstallLocation.Split('\')[-1])*" }
-  if (-not $app) { $app = Get-Process -Name OneBrowser -ErrorAction SilentlyContinue }
-  $helper = Get-Process -Name onecore-host -ErrorAction SilentlyContinue
+  # Only this package's own processes: never another copy, or Tor Browser's tor.
+  $ours = { Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($pkg.InstallLocation, [StringComparison]::OrdinalIgnoreCase) } }
+  $app = & $ours | Where-Object { $_.Name -eq 'OneBrowser' }
+  $helper = & $ours | Where-Object { $_.Name -eq 'onecore-host' }
   Write-Host "Installed app running: $([bool]$app). Engine helper running: $([bool]$helper)."
+  # Errors written since this test started (an older log of a portable copy is left alone).
   $logs = @(
     (Join-Path $env:LOCALAPPDATA "Packages\$($pkg.PackageFamilyName)\LocalCache\Local\OneBrowser\errors.log"),
     (Join-Path $env:LOCALAPPDATA 'OneBrowser\errors.log')
-  ) | Where-Object { Test-Path $_ }
+  ) | Where-Object { (Test-Path $_) -and (Get-Item $_).LastWriteTime -ge $started }
   foreach ($l in $logs) { Write-Host "--- $l ---"; Get-Content $l }
 
   if ($app) { $app | ForEach-Object { $_.CloseMainWindow() | Out-Null }; Start-Sleep -Seconds 5 }
-  Get-Process -Name OneBrowser, onecore-host, tor -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  & $ours | Stop-Process -Force -ErrorAction SilentlyContinue
 
   if (-not $app) { throw 'The installed package did not keep running.' }
   if (-not $helper) { throw 'The installed package did not start its engine helper.' }

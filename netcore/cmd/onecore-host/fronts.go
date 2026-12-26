@@ -129,8 +129,10 @@ func (f *fronts) auth(user string) string {
 
 // listen opens (or returns) the port for user. wanted is the port the app
 // used last time, so browser processes started before a restart of this
-// program still reach it; 0 or a taken port picks a free one.
-func (f *fronts) listen(user string, wanted int) (int, error) {
+// program still reach it; 0 or a taken port picks a free one. With exact, a
+// taken port is an error instead: a browser already points at it, and
+// whoever holds it now must not get its traffic or password.
+func (f *fronts) listen(user string, wanted int, exact bool) (int, error) {
 	if user == "" {
 		return 0, errors.New("user is missing")
 	}
@@ -143,6 +145,9 @@ func (f *fronts) listen(user string, wanted int) (int, error) {
 	var err error
 	if wanted > 0 && wanted < 65536 {
 		l, err = net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(wanted))
+		if err != nil && exact {
+			return 0, fmt.Errorf("port %d is taken: %w", wanted, err)
+		}
 	}
 	if l == nil {
 		l, err = net.Listen("tcp", "127.0.0.1:0")

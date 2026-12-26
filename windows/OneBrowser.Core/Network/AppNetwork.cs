@@ -59,6 +59,22 @@ public sealed class AppNetwork
 
     public event Action? Changed;
 
+    /// <summary>
+    /// After a restart of the helper, a sign-in name's old port was taken by
+    /// another program. Browsers still point there, so their tabs must close
+    /// (whoever holds the port would see their traffic). Raised off the UI thread.
+    /// </summary>
+    public event Action<string>? PortLost;
+
+    private readonly HashSet<string> _lost = [];
+
+    /// <summary>True while the sign-in name's browser points at a port another program took.</summary>
+    public bool IsLost(string? user)
+    {
+        if (user == null) return false;
+        lock (_lost) return _lost.Contains(user);
+    }
+
     private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private string? _hostPath;
     private string? _torFolder;
@@ -111,7 +127,11 @@ public sealed class AppNetwork
             // Browsers opened before a restart still point at their old ports.
             string[] users;
             lock (_listening) users = [.. _listening];
-            foreach (var user in users) await PortForAsync(user);
+            foreach (var user in users)
+            {
+                try { await PortForAsync(user, exact: true); }
+                catch (EngineException) { }
+            }
         }
         catch (Exception e) when (e is EngineException or System.ComponentModel.Win32Exception or IOException)
         {
@@ -251,7 +271,8 @@ public sealed class AppNetwork
     }
 
     /// <summary>The local port for a sign-in name; the same as last launch when it's free.</summary>
-    public async Task<int> PortForAsync(string user)
+    /// <param name="exact">Only the remembered port will do: a browser already points at it.</param>
+    public async Task<int> PortForAsync(string user, bool exact = false)
     {
         if (_hostPath != null) await Started;
         var host = Host;
@@ -263,9 +284,19 @@ public sealed class AppNetwork
         {
             try
             {
-                var port = await host.ListenAsAsync(user, wanted, FrontPassword, FrontRealm);
+                var port = await host.ListenAsAsync(user, wanted, FrontPassword, FrontRealm, exact && wanted > 0);
                 if (port != wanted) RememberPort(user, port);
+                lock (_lost) _lost.Remove(user);
                 return port;
+            }
+            catch (EngineException) when (exact && !host.HasExited)
+            {
+                // Its browser points at a port someone else holds now: stop it.
+                lock (_lost) _lost.Add(user);
+                lock (_listening) _listening.Remove(user);
+                lock (_portsLock) { _ports.Remove(user); }
+                PortLost?.Invoke(user);
+                throw;
             }
             catch (EngineException) when (host.HasExited)
             {
