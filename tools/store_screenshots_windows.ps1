@@ -75,7 +75,9 @@ function Check([string] $Name, [System.Diagnostics.Process] $P, [System.Drawing.
   $top = ($counts.Values | Measure-Object -Maximum).Maximum
   $share = [Math]::Round(100 * $top / $total)
   Write-Host "${Name}: $($counts.Count) colours sampled, the commonest covers $share%"
-  if ($counts.Count -lt 12 -or $share -gt 92) { $script:problems += "${Name}: looks blank" }
+  # The start page is mostly plain background by design (93% in CI), so only a
+  # near-empty picture counts as blank.
+  if ($counts.Count -lt 8 -or $share -gt 97) { $script:problems += "${Name}: looks blank" }
   if (Test-Path $log) { $script:problems += "${Name}: the app logged errors"; Get-Content $log; Remove-Item $log }
 }
 
