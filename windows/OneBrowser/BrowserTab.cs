@@ -250,6 +250,8 @@ public sealed class BrowserTab
             // The start-up sweep removes it instead.
             _services.LogError(e);
         }
+    }
+
     /// <summary>
     /// The local port asks this browser for its password (once per profile);
     /// a website's own sign-in prompt is left to WebView2's dialog.
