@@ -138,6 +138,7 @@ func (h *host) call(method string, raw json.RawMessage) (any, error) {
 		TorPath        string          `json:"torPath"`
 		DataDir        string          `json:"dataDir"`
 		GeoIPDir       string          `json:"geoipDir"`
+		Realm          string          `json:"realm"`
 		Options        string          `json:"options"`
 		Paused         bool            `json:"paused"`
 	}
@@ -163,6 +164,9 @@ func (h *host) call(method string, raw json.RawMessage) (any, error) {
 		h.fronts.setToken(tokenOf(p.Config))
 		return true, nil
 	case "listenAs":
+		if p.Password != "" {
+			h.fronts.setLock(p.Password, p.Realm)
+		}
 		port, err := h.fronts.listen(p.User, p.Port)
 		if err != nil {
 			return nil, err

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"crypto/subtle"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -23,11 +25,19 @@ import (
 // group's alias) gets a port of its own on 127.0.0.1. A front reads each
 // proxy request, adds the sign-in, and passes it to the engine. After a
 // CONNECT it only copies bytes, so HTTPS stays end to end.
+//
+// Once the app has set a password (listenAs with "password"), a front only
+// serves requests that carry it, so other programs on the PC can't send
+// traffic through the user's servers. WebView2 answers the 407 challenge
+// through its BasicAuthenticationRequested event; the realm, which the app
+// also chooses, tells the app the challenge is ours and not a website's.
 type fronts struct {
 	engine *onecore.Engine
 
 	mu        sync.Mutex
 	token     string
+	password  string
+	realm     string
 	listeners map[string]net.Listener
 	// paused stops all traffic, for when the app's new settings were refused
 	// and the old route must not stay in use.
@@ -76,6 +86,39 @@ func (f *fronts) setToken(t string) {
 	f.mu.Lock()
 	f.token = t
 	f.mu.Unlock()
+}
+
+// setLock makes every front ask for password (any user name), naming realm.
+func (f *fronts) setLock(password, realm string) {
+	f.mu.Lock()
+	f.password = password
+	f.realm = realm
+	f.mu.Unlock()
+}
+
+// allowed checks the browser's Proxy-Authorization against the password.
+// The empty realm is returned when the request may go on.
+func (f *fronts) allowed(req *http.Request) (ok bool, realm string) {
+	f.mu.Lock()
+	password, realm := f.password, f.realm
+	f.mu.Unlock()
+	if password == "" {
+		return true, ""
+	}
+	h := req.Header.Get("Proxy-Authorization")
+	const prefix = "Basic "
+	if len(h) > len(prefix) && strings.EqualFold(h[:len(prefix)], prefix) {
+		if raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(h[len(prefix):])); err == nil {
+			if i := strings.IndexByte(string(raw), ':'); i >= 0 &&
+				subtle.ConstantTimeCompare(raw[i+1:], []byte(password)) == 1 {
+				return true, ""
+			}
+		}
+	}
+	if realm == "" {
+		realm = "One Browser"
+	}
+	return false, realm
 }
 
 func (f *fronts) auth(user string) string {
@@ -136,7 +179,7 @@ func (f *fronts) accept(l net.Listener, user string) {
 }
 
 func (f *fronts) relay(c net.Conn, user string) {
-	defer c.Close()
+	defer closeGently(c)
 	if !f.track(c) {
 		writeError(c, http.StatusServiceUnavailable)
 		return
@@ -170,6 +213,10 @@ func (f *fronts) relay(c net.Conn, user string) {
 		if err != nil {
 			break
 		}
+		if ok, realm := f.allowed(req); !ok {
+			fmt.Fprintf(c, "HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=%q\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", realm)
+			break
+		}
 		// A body (or a tunnel after CONNECT) can be any size.
 		limit.N = 1 << 62
 		req.Header.Set("Proxy-Authorization", f.auth(user))
@@ -190,6 +237,19 @@ func (f *fronts) relay(c net.Conn, user string) {
 		tc.CloseWrite()
 	}
 	<-done
+}
+
+// closeGently ends a browser connection so the last answer arrives. Windows
+// resets a socket closed with request bytes still unread, and the browser
+// then sees "connection aborted" instead of the 503 or 407; so stop sending,
+// read what's left for a moment, then close.
+func closeGently(c net.Conn) {
+	if tc, ok := c.(*net.TCPConn); ok {
+		tc.CloseWrite()
+	}
+	c.SetReadDeadline(time.Now().Add(2 * time.Second))
+	io.Copy(io.Discard, io.LimitReader(c, maxHead))
+	c.Close()
 }
 
 func writeError(c net.Conn, code int) {

@@ -281,6 +281,40 @@ public sealed class EngineHostTests
     }
 
     [TestMethod]
+    public async Task LocalPortsAskForTheAppsPassword()
+    {
+        var path = HostPath();
+        if (path == null)
+        {
+            Assert.Inconclusive("Set ONECORE_HOST to the built onecore-host program.");
+            return;
+        }
+        var folder = Directory.CreateTempSubdirectory().FullName;
+        var net = new AppNetwork(new NetworkStore(folder, new XorSealer()), folder);
+        await net.StartAsync(path, folder, folder);
+        try
+        {
+            Assert.IsNull(net.Problem);
+            var port = await net.PortForAsync("app");
+            using (var other = new HttpClient(new HttpClientHandler { Proxy = new System.Net.WebProxy($"http://127.0.0.1:{port}"), UseProxy = true }))
+            {
+                var refused = await other.GetAsync("http://example.invalid/");
+                Assert.AreEqual(System.Net.HttpStatusCode.ProxyAuthenticationRequired, refused.StatusCode, "another program without the password");
+                var challenge = string.Join(", ", refused.Headers.ProxyAuthenticate);
+                Assert.IsTrue(net.IsFrontChallenge(challenge), challenge);
+            }
+            Assert.IsFalse(net.IsFrontChallenge("Basic realm=\"One Browser\""), "a website's prompt");
+            using var app = new HttpClient(new HttpClientHandler { Proxy = new System.Net.WebProxy($"http://127.0.0.1:{port}") { Credentials = net.FrontCredential }, UseProxy = true });
+            var response = await app.GetAsync("http://example.invalid/");
+            Assert.AreNotEqual(System.Net.HttpStatusCode.ProxyAuthenticationRequired, response.StatusCode, "the app with the password");
+        }
+        finally
+        {
+            await net.CloseAsync();
+        }
+    }
+
+    [TestMethod]
     public async Task UnreadableProfilesStopTheAppsOwnTraffic()
     {
         var path = HostPath();

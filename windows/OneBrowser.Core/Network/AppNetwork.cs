@@ -34,6 +34,24 @@ public sealed class AppNetwork
     /// <summary>The password browsers give the engine. New each launch.</summary>
     public string Token { get; } = Convert.ToHexString(RandomNumberGenerator.GetBytes(24)).ToLowerInvariant();
 
+    /// <summary>
+    /// The password the local ports ask for, so other programs on the PC
+    /// can't send traffic through the user's servers. New each launch.
+    /// </summary>
+    public string FrontPassword { get; } = Convert.ToHexString(RandomNumberGenerator.GetBytes(24)).ToLowerInvariant();
+
+    /// <summary>The realm the local ports name in their challenge, so a website's own sign-in prompt is never answered with the password.</summary>
+    public string FrontRealm { get; } = "One Browser " + Convert.ToHexString(RandomNumberGenerator.GetBytes(8)).ToLowerInvariant();
+
+    public const string FrontUser = "onebrowser";
+
+    /// <summary>For the app's own downloads through a local port.</summary>
+    public System.Net.NetworkCredential FrontCredential => new(FrontUser, FrontPassword);
+
+    /// <summary>True when a sign-in challenge comes from a local port, not a website.</summary>
+    public bool IsFrontChallenge(string? challenge) =>
+        challenge != null && challenge.Contains($"realm=\"{FrontRealm}\"", StringComparison.Ordinal);
+
     public IReadOnlyList<DnsPreset> DnsPresets { get; private set; } = [];
 
     /// <summary>Null when the engine is running; otherwise why it isn't.</summary>
@@ -245,7 +263,7 @@ public sealed class AppNetwork
         {
             try
             {
-                var port = await host.ListenAsAsync(user, wanted);
+                var port = await host.ListenAsAsync(user, wanted, FrontPassword, FrontRealm);
                 if (port != wanted) RememberPort(user, port);
                 return port;
             }

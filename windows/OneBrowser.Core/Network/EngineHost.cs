@@ -144,9 +144,16 @@ public sealed class EngineHost : IAsyncDisposable
         CallAsync("update", new JsonObject { ["config"] = JsonNode.Parse(configJson) });
 
     /// <summary>A port of its own for a sign-in name; <paramref name="wanted"/> is the port it had before.</summary>
-    public async Task<int> ListenAsAsync(string user, int wanted = 0)
+    /// <remarks>With a password, the port only serves requests that carry it (any user name).</remarks>
+    public async Task<int> ListenAsAsync(string user, int wanted = 0, string? password = null, string? realm = null)
     {
-        var r = await CallAsync("listenAs", new JsonObject { ["user"] = user, ["port"] = wanted });
+        var args = new JsonObject { ["user"] = user, ["port"] = wanted };
+        if (!string.IsNullOrEmpty(password))
+        {
+            args["password"] = password;
+            args["realm"] = realm;
+        }
+        var r = await CallAsync("listenAs", args);
         return (int?)r?["port"] ?? 0;
     }
 

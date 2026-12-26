@@ -128,6 +128,7 @@ public sealed class BrowserTab
         core.NavigationCompleted += OnNavigationCompleted;
         core.DOMContentLoaded += OnDomContentLoaded;
         core.NewWindowRequested += OnNewWindowRequested;
+        core.BasicAuthenticationRequested += OnBasicAuthenticationRequested;
         core.LaunchingExternalUriScheme += OnLaunchingExternalUriScheme;
         core.DocumentTitleChanged += (_, _) =>
         {
@@ -249,6 +250,15 @@ public sealed class BrowserTab
             // The start-up sweep removes it instead.
             _services.LogError(e);
         }
+    /// <summary>
+    /// The local port asks this browser for its password (once per profile);
+    /// a website's own sign-in prompt is left to WebView2's dialog.
+    /// </summary>
+    private void OnBasicAuthenticationRequested(CoreWebView2 sender, CoreWebView2BasicAuthenticationRequestedEventArgs e)
+    {
+        if (!_services.Network.IsFrontChallenge(e.Challenge)) return;
+        e.Response.UserName = OneBrowser.Core.Network.AppNetwork.FrontUser;
+        e.Response.Password = _services.Network.FrontPassword;
     }
 
     public void Close()
