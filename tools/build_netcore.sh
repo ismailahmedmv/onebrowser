@@ -44,8 +44,9 @@ if [[ $WHAT == android || $WHAT == all ]]; then
   # that link unless -checklinkname=0 is given. Android only.
   # The function names stay in (no -s): Gradle takes them out of the app and
   # puts them in the Play bundle, so crash reports show where the engine stopped.
+  # Google Play wants libraries that work on phones with 16 KB memory pages.
   gomobile bind -target=android/arm64,android/arm,android/amd64 -androidapi 26 \
-    -ldflags="-w -checklinkname=0" -o "$ROOT/android/app/libs/onecore.aar" .
+    -ldflags="-w -checklinkname=0 -extldflags=-Wl,-z,max-page-size=16384" -o "$ROOT/android/app/libs/onecore.aar" .
   rm -f "$ROOT/android/app/libs/onecore-sources.jar"
   du -sh "$ROOT/android/app/libs/onecore.aar"
 fi

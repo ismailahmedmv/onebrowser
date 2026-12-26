@@ -88,8 +88,9 @@ class CrashScrubberTest {
         assertEquals("[unreadable]", handedOn(broken).message)
         assertTrue(handedOn(RuntimeException("a".repeat(5_000_000))).message!!.length <= 2_000)
         // Too deep to copy: still handed on, so the app still ends.
-        var deep = RuntimeException("deep")
-        repeat(200_000) { deep = RuntimeException("deep", deep) }
+        class Deep(cause: Throwable?) : RuntimeException("deep", cause, false, false)
+        var deep = Deep(null)
+        repeat(200_000) { deep = Deep(deep) }
         assertNotNull(handedOn(deep))
     }
 

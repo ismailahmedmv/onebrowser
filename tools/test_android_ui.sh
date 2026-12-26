@@ -12,6 +12,9 @@ BIN=$SDK/cmdline-tools/latest/bin
 case $(uname -m) in arm64|aarch64) ABI=arm64-v8a ;; *) ABI=x86_64 ;; esac
 IMAGE="system-images;android-36;google_apis;$ABI"
 NAME=onebrowser-tests
+# Its own folder, because avdmanager and the emulator don't always look in the same one.
+ANDROID_AVD_HOME=$(mktemp -d)
+export ANDROID_AVD_HOME
 
 yes 2>/dev/null | "$BIN/sdkmanager" --licenses >/dev/null || true
 "$BIN/sdkmanager" --install platform-tools emulator "$IMAGE" >/dev/null
@@ -20,7 +23,7 @@ echo no | "$BIN/avdmanager" create avd --force --name "$NAME" --package "$IMAGE"
   -gpu swiftshader_indirect -memory 3072 >"${TMPDIR:-/tmp}/emulator.log" 2>&1 &
 EMULATOR=$!
 ADB=$SDK/platform-tools/adb
-trap 'kill "$EMULATOR" 2>/dev/null || true; wait "$EMULATOR" 2>/dev/null || true; "$BIN/avdmanager" delete avd --name "$NAME" >/dev/null || true' EXIT
+trap 'kill "$EMULATOR" 2>/dev/null || true; wait "$EMULATOR" 2>/dev/null || true; rm -rf "$ANDROID_AVD_HOME"' EXIT
 
 for _ in $(seq 120); do
   [[ $("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]] && break
@@ -34,6 +37,14 @@ done
 
 RESULT=0
 (cd android && ./gradlew --no-daemon :app:connectedDebugAndroidTest) || RESULT=$?
+# What went wrong in each test that failed.
+(( RESULT == 0 )) || find android/app/build/outputs/androidTest-results -name '*.xml' -exec \
+  python3 -c '
+import sys, xml.etree.ElementTree as ET
+for path in sys.argv[1:]:
+    for case in ET.parse(path).iter("testcase"):
+        for bad in case.findall("failure") + case.findall("error"):
+            print("\n" + case.get("name") + ":", *(bad.text or "").splitlines()[:25], sep="\n  ")' {} +
 # A crash in the app itself, if there was one.
 "$ADB" logcat -d -b crash | tail -n 60 || true
 exit "$RESULT"
