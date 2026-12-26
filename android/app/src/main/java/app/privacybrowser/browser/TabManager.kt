@@ -416,6 +416,7 @@ class TabManager(
     fun reload(tab: BrowserTab) {
         if (routeUnavailable(tab)) return refuseLoad(tab)
         tab.loadError = null
+        tab.appsRefused.clear()
         val url = tab.url
         if (tab.webView.url == null && url != null) load(tab, url) else tab.webView.reload()
     }
@@ -703,6 +704,7 @@ class TabManager(
     /** Gives a tab an empty WebView for its cookies and route. Returns the old one, to destroy. */
     private fun renewWebView(tab: BrowserTab): WebView {
         discardBlockedPopup(tab)
+        tab.appQuestion = null
         val old = tab.webView
         tab.webRtcGuard = null
         tab.scriptsOffForLeak = false
@@ -931,6 +933,29 @@ class TabManager(
             return load(tab, web.toString())
         }
         intent.addCategory(Intent.CATEGORY_BROWSABLE)
+        if (tab.isPrivate || mayUseProxy(tab)) askToOpenApp(tab, intent) else openApp(tab, intent)
+    }
+
+    /**
+     * Private tabs, and tabs that can go through a proxy, server or Tor, ask
+     * before another app opens, since that app makes its own connections. A
+     * page can't pile up questions: there is one at a time, for the tab on
+     * screen only, and a no counts until the person reloads.
+     */
+    private fun askToOpenApp(tab: BrowserTab, intent: Intent) {
+        // A window without a page of its own asks for the page that opened it.
+        val site = (tab.pageHost ?: tab.openerHost)?.let(Site::normalized) ?: "This page"
+        if (tab.id != selectedId || tab.appQuestion != null || site in tab.appsRefused) return
+        tab.appQuestion = AppQuestion(site, AppQuestion.linkKind(intent.data?.scheme), intent)
+    }
+
+    fun answerAppQuestion(tab: BrowserTab, open: Boolean) {
+        val question = tab.appQuestion ?: return
+        tab.appQuestion = null
+        if (open) openApp(tab, question.intent) else tab.appsRefused.add(question.site)
+    }
+
+    private fun openApp(tab: BrowserTab, intent: Intent) {
         // No app for it, or the link asked for something Android refuses.
         val opened = try {
             context.startActivity(intent)
@@ -1086,6 +1111,7 @@ class TabManager(
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             // Its page is gone, so the pop-up can't report back to it any more.
             discardBlockedPopup(tab)
+            tab.appQuestion = null
             tab.isReader = tab.readerPending
             tab.readerPending = false
             tab.url = url
@@ -1179,6 +1205,7 @@ class TabManager(
             newTab.openerHost = tab.pageHost
             newTab.openedWithoutLink = !onLink
             newTab.openedByGesture = isUserGesture
+            newTab.appsRefused = tab.appsRefused
             transport.webView = newTab.webView
             resultMsg.sendToTarget()
             return true

@@ -1,5 +1,6 @@
 package app.privacybrowser.browser
 
+import android.content.Intent
 import android.net.Uri
 import android.webkit.WebView
 import androidx.compose.runtime.getValue
@@ -11,6 +12,22 @@ import app.privacybrowser.blocking.Site
 
 /** A stopped pop-up, kept aside with its window so its page can still talk to the one that opened it. */
 class BlockedPopup(val url: String, val tab: BrowserTab)
+
+/** Another app that a page wants to open, until the person answers. [kind] is the link in words, like "an email link". */
+class AppQuestion(val site: String, val kind: String, internal val intent: Intent) {
+    companion object {
+        /** A link's scheme in words. A page can put any text there, so only a real scheme is shown. */
+        fun linkKind(scheme: String?): String = when (val name = scheme?.lowercase()) {
+            "tel" -> "a phone link"
+            "mailto" -> "an email link"
+            "sms", "smsto", "mms", "mmsto" -> "a text message link"
+            "geo" -> "a map link"
+            "market" -> "an app store link"
+            "http", "https" -> "a web link"
+            else -> if (name != null && Regex("[a-z][a-z0-9+.-]{0,30}").matches(name)) "a “$name:” link" else "a link"
+        }
+    }
+}
 
 /** One tab: its WebView and what the interface shows about it. */
 class BrowserTab(
@@ -77,6 +94,11 @@ class BrowserTab(
     /** A page on the phishing and malware list, not opened yet. */
     var dangerWarning by mutableStateOf<String?>(null)
     internal val dangerAllowed = mutableSetOf<String>()
+    /** The page wants to open another app, and this tab asks first. */
+    var appQuestion by mutableStateOf<AppQuestion?>(null)
+        internal set
+    /** Sites the person said no to, until they reload. Shared with the windows this tab's pages open. */
+    internal var appsRefused = mutableSetOf<String>()
     /** When the tab was last on screen. */
     var lastActive = System.currentTimeMillis()
     /** The saved page of a sleeping tab; it wakes when shown. */

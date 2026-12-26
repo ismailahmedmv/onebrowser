@@ -219,6 +219,7 @@ private fun BrowserScreen(
                 tab.loadError != null -> ErrorPage(tab.loadError!!) { manager.reload(tab) }
                 tab.url == null && !tab.isLoading -> StartPage(manager = manager, tab = tab)
             }
+            tab.appQuestion?.let { AppQuestionDialog(it) { open -> manager.answerAppQuestion(tab, open) } }
             FindBar(manager, tab, Modifier.align(Alignment.TopCenter))
             if (tab.scriptsOffForLeak) {
                 NoticeBar(
