@@ -155,12 +155,17 @@ final class BrowserTab: NSObject, Identifiable {
         lostProfileID = nil
         insecureFallback = nil
         upgrade = HTTPSUpgrade()
-        openedFile = url.isFileURL ? url : nil
-        if url.isFileURL {
-            webView.loadFileURL(url, allowingReadAccessTo: url)
-        } else {
+        start(url)
+    }
+
+    private func start(_ url: URL) {
+        guard url.isFileURL else {
             webView.load(URLRequest(url: url))
+            return
         }
+        // Kept until the tab closes, so Back can return to it.
+        if openedFile != url { openedFile = url }
+        webView.loadFileURL(url, allowingReadAccessTo: url)
     }
 
     func reload() {
@@ -172,7 +177,7 @@ final class BrowserTab: NSObject, Identifiable {
         allowAppQuestion()
         loadError = nil
         lostProfileID = nil
-        if webView.url == nil, let url { webView.load(URLRequest(url: url)) } else { webView.reload() }
+        if webView.url == nil, let url { start(url) } else { webView.reload() }
     }
 
     func stop() { webView.stopLoading() }
@@ -478,6 +483,7 @@ final class BrowserTab: NSObject, Identifiable {
         webView.uiDelegate = nil
         webView.configuration.userContentController.removeAllScriptMessageHandlers()
         observations.removeAll()
+        openedFile = nil
     }
 
     // MARK: - Private

@@ -136,7 +136,7 @@ final class TabStore {
     /// Opens a web address from another app, or on Mac an HTML file, in a new
     /// tab of the kind chosen in Settings. An empty one on screen will do.
     func openFromOutside(_ url: URL) {
-        guard url.isFileURL || ["http", "https"].contains(url.scheme?.lowercased()) else { return }
+        guard (url.isFileURL && Platform.isMac) || ["http", "https"].contains(url.scheme?.lowercased()) else { return }
         if let tab = selected, tab.url == nil, !tab.isLoading, tab.groupID == nil,
            tab.isPrivate == settings.alwaysPrivate, tab.profileID == network.profiles.newTabProfileID {
             tab.load(url)

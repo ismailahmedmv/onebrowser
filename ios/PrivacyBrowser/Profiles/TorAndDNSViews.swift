@@ -45,7 +45,7 @@ struct TorSettingsView: View {
                         ForEach(BridgeMode.allCases) { mode in Text(mode.name).tag(mode) }
                     }
                     .onChange(of: profiles.bridgeMode) { _, mode in
-                        if mode != .none { Task { await TorBridges.refresh(); store.applyNetworkChange() } }
+                        if mode.isBuiltin { Task { await TorBridges.refresh(); store.applyNetworkChange() } }
                         else { store.applyNetworkChange() }
                     }
                     if profiles.bridgeMode == .custom {

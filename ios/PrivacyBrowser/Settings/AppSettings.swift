@@ -150,7 +150,14 @@ final class AppSettings {
         fingerprintProtection = defaults.bool(forKey: Key.fingerprintProtection)
         blockVideoAds = defaults.object(forKey: Key.blockVideoAds) as? Bool ?? defaults.bool(forKey: Key.oldBlockYouTubeAds)
         warnDangerousSites = defaults.bool(forKey: Key.warnDangerousSites)
-        defaults.removeObject(forKey: Key.oldSendCrashReports)
+        // Earlier versions could send crash reports. The choice goes, and what the reports left here.
+        if defaults.object(forKey: Key.oldSendCrashReports) != nil {
+            defaults.removeObject(forKey: Key.oldSendCrashReports)
+            let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            for folder in ["io.sentry", "SentryCrash"] {
+                try? FileManager.default.removeItem(at: caches.appendingPathComponent(folder))
+            }
+        }
     }
 
     /// Choices for sites made in private tabs: only private tabs follow them,

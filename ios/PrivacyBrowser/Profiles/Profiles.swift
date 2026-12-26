@@ -139,6 +139,8 @@ enum BridgeMode: String, Codable, CaseIterable, Identifiable {
 
     case none, snowflake, webtunnel, custom
     var id: String { rawValue }
+    /// Uses the Tor Project's own list, not lines the person pasted.
+    var isBuiltin: Bool { self == .snowflake || self == .webtunnel }
 
     var name: String {
         switch self {
