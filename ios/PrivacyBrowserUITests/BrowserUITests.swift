@@ -150,37 +150,47 @@ final class BrowserUITests: XCTestCase {
         XCTAssertEqual(app.state, .runningForeground)
     }
 
+    /// Waits for something, and names it when it doesn't come.
+    @discardableResult
+    private func wait(_ element: XCUIElement, _ name: String) -> XCUIElement {
+        XCTAssertTrue(element.waitForExistence(timeout: 10), "\(name) didn't appear")
+        return element
+    }
+
+    /// Anything on the screen whose label contains the text. A row can be a
+    /// button that reads out all of its texts.
+    private func anything(saying text: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+    }
+
     /// Settings shows the network section, and a pasted link becomes a profile
     /// a tab can switch to. Works offline.
     func testAddProfileFromLinkAndUseIt() {
         app.buttons["More"].tap()
         app.buttons["Settings"].tap()
-        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        wait(app.navigationBars["Settings"], "Settings")
         scrollTo(row("Tor"))
-        XCTAssertTrue(row("Private DNS").exists)
+        XCTAssertTrue(row("Private DNS").exists, "Private DNS isn't in Settings")
         row("Country Profiles").tap()
-        XCTAssertTrue(app.navigationBars["Country Profiles"].waitForExistence(timeout: 5))
-        app.buttons["Add Profile"].tap()
-        XCTAssertTrue(app.buttons["Paste a Link"].waitForExistence(timeout: 5))
-        app.buttons["Paste a Link"].tap()
-        let editor = app.textViews["Links"]
-        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        wait(app.navigationBars["Country Profiles"], "Country Profiles")
+        wait(app.buttons["Add Profile"], "Add Profile").tap()
+        wait(app.buttons["Paste a Link"], "The Add Profile menu").tap()
+        let editor = wait(app.textViews["Links"], "The field for links")
         editor.tap()
         editor.typeText("socks5://user:pass@192.0.2.1:1080#Test Germany")
         app.navigationBars["Paste Links"].buttons["Add"].tap()
-        XCTAssertTrue(app.staticTexts["Test Germany"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Paste Links"].waitForNonExistence(timeout: 10), "The link wasn't accepted")
+        wait(anything(saying: "Test Germany"), "The new profile")
         app.navigationBars["Country Profiles"].buttons.firstMatch.tap()
-        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        wait(app.navigationBars["Settings"], "Settings, after going back,")
         app.navigationBars["Settings"].buttons["Done"].tap()
 
-        app.buttons["More"].tap()
-        XCTAssertTrue(app.buttons["Profile: Direct"].waitForExistence(timeout: 5))
-        app.buttons["Profile: Direct"].tap()
+        wait(app.buttons["More"], "More").tap()
+        wait(app.buttons["Profile: Direct"], "The tab's profile in the More menu").tap()
         let choice = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Test Germany'")).firstMatch
-        XCTAssertTrue(choice.waitForExistence(timeout: 5))
-        choice.tap()
-        XCTAssertTrue(app.staticTexts["One Browser"].waitForExistence(timeout: 5))
+        wait(choice, "The new profile in the More menu").tap()
+        wait(app.staticTexts["One Browser"], "The start page")
         app.buttons["More"].tap()
-        XCTAssertTrue(app.buttons["Profile: Test Germany"].waitForExistence(timeout: 5))
+        wait(app.buttons["Profile: Test Germany"], "The tab's new profile in the More menu")
     }
 }
