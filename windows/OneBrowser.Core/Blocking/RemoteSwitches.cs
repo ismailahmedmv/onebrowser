@@ -14,6 +14,8 @@ public sealed class RemoteSwitches(string path)
 {
     public const string PhishingWarnings = "phishingWarnings";
     /// <summary>The general "Block video ads" script (video-ads.js).</summary>
+    public const string CookieBanners = "cookieBanners";
+    public const string Fingerprint = "fingerprint";
     public const string VideoAds = "videoAds";
     /// <summary>The YouTube-only part of "Block video ads" (youtube.js).</summary>
     public const string YouTube = "youtube";

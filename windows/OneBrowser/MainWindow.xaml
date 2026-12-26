@@ -13,6 +13,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -41,6 +42,8 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <Button x:Name="BackButton" Grid.Column="0" Click="OnBackClick" ToolTipService.ToolTip="Back (Alt+Left)" Style="{StaticResource ToolbarButtonStyle}">
                 <FontIcon Glyph="&#xE72B;" FontSize="14" />
@@ -59,16 +62,22 @@
                      IsSpellCheckEnabled="False"
                      KeyDown="OnAddressKeyDown"
                      GotFocus="OnAddressGotFocus" />
-            <Button x:Name="CountryButton" Grid.Column="4" Click="OnCountryClick" ToolTipService.ToolTip="Country for this tab" Style="{StaticResource ToolbarButtonStyle}">
+            <Button x:Name="StarButton" Grid.Column="4" Click="OnStarClick" ToolTipService.ToolTip="Bookmark this page (Ctrl+D)" AutomationProperties.Name="Bookmark this page" Style="{StaticResource ToolbarButtonStyle}">
+                <FontIcon x:Name="StarIcon" Glyph="&#xE734;" FontSize="15" />
+            </Button>
+            <Button x:Name="ReaderButton" Grid.Column="5" Click="OnReaderClick" ToolTipService.ToolTip="Reader view (F9)" AutomationProperties.Name="Reader view" Style="{StaticResource ToolbarButtonStyle}">
+                <FontIcon x:Name="ReaderIcon" Glyph="&#xE736;" FontSize="15" />
+            </Button>
+            <Button x:Name="CountryButton" Grid.Column="6" Click="OnCountryClick" ToolTipService.ToolTip="Country for this tab" Style="{StaticResource ToolbarButtonStyle}">
                 <TextBlock x:Name="CountryText" Text="🌐" FontSize="15" />
             </Button>
-            <Button x:Name="ShieldButton" Grid.Column="5" Click="OnShieldClick" ToolTipService.ToolTip="Shields" Style="{StaticResource ToolbarButtonStyle}">
+            <Button x:Name="ShieldButton" Grid.Column="7" Click="OnShieldClick" ToolTipService.ToolTip="Shields" Style="{StaticResource ToolbarButtonStyle}">
                 <StackPanel Orientation="Horizontal" Spacing="4">
                     <FontIcon x:Name="ShieldIcon" Glyph="&#xEA18;" FontSize="15" Foreground="{StaticResource LagoonBrush}" />
                     <TextBlock x:Name="ShieldCount" Text="0" VerticalAlignment="Center" FontSize="12" />
                 </StackPanel>
             </Button>
-            <Button x:Name="MenuButton" Grid.Column="6" ToolTipService.ToolTip="Menu" Style="{StaticResource ToolbarButtonStyle}">
+            <Button x:Name="MenuButton" Grid.Column="8" ToolTipService.ToolTip="Menu" Style="{StaticResource ToolbarButtonStyle}">
                 <FontIcon Glyph="&#xE712;" FontSize="15" />
                 <Button.Flyout>
                     <MenuFlyout x:Name="MainMenu" Opening="OnMenuOpening" />
@@ -78,7 +87,17 @@
 
         <InfoBar x:Name="Notice" Grid.Row="2" IsOpen="False" IsClosable="True" Margin="6,0,6,6" />
 
-        <!-- The selected tab's page. -->
-        <Grid x:Name="PageHost" Grid.Row="3" />
+        <!-- Find on page (Ctrl+F), built in MainWindow.Features.cs. -->
+        <Grid x:Name="FindHost" Grid.Row="3" />
+
+        <!-- The selected tab's page, and the Library panel beside it. -->
+        <Grid Grid.Row="4">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Grid x:Name="PageHost" Grid.Column="0" />
+            <Grid x:Name="SideHost" Grid.Column="1" />
+        </Grid>
     </Grid>
 </Window>

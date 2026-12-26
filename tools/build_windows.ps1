@@ -121,7 +121,7 @@ if (-not (Test-Path "$Payload/Lists/filters.txt")) {
 }
 Copy-Item (Join-Path $Root 'legal/app/licenses.json'), (Join-Path $Root 'legal/app/privacy-policy.md') "$Payload/Legal/"
 # "Block video ads" page scripts, shared with the other apps (tools/pagescripts).
-Copy-Item (Join-Path $Root 'tools/pagescripts/video-ads.js'), (Join-Path $Root 'tools/pagescripts/youtube.js') "$Payload/PageScripts/"
+Copy-Item (Join-Path $Root 'tools/pagescripts/video-ads.js'), (Join-Path $Root 'tools/pagescripts/youtube.js'), (Join-Path $Root 'tools/pagescripts/cookie-banners.js'), (Join-Path $Root 'tools/pagescripts/fingerprint.js'), (Join-Path $Root 'android/app/src/main/assets/reader.js') "$Payload/PageScripts/"
 
 # 4. Tests ---------------------------------------------------------------------
 if (-not $SkipTests) {

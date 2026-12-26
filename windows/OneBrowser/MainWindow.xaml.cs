@@ -26,6 +26,7 @@ public sealed partial class MainWindow : Window
         AppWindow.SetIcon(Path.Combine(Services.AppFolder, "Assets", "OneBrowser.ico"));
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1280, 860));
         AddKeyboardShortcuts();
+        InitFeatures();
         services.Network.Changed += () => DispatcherQueue.TryEnqueue(ShowEngineProblem);
         services.Network.PortLost += user => DispatcherQueue.TryEnqueue(() => _ = CloseLostTabsAsync(user));
         AppWindow.Closing += (sender, e) =>
@@ -41,6 +42,7 @@ public sealed partial class MainWindow : Window
 
     public async Task OpenFirstTabAsync(string? url)
     {
+        if (await RestoreSessionAsync(url)) return;
         await NewTabAsync(url, _services.Settings.AlwaysPrivate);
     }
 
@@ -71,6 +73,7 @@ public sealed partial class MainWindow : Window
             DispatcherQueue.TryEnqueue(async () => await AskOtherAppAsync(t, uri));
         };
         tab.FullScreenChanged += (_, full) => DispatcherQueue.TryEnqueue(() => SetFullScreen(full));
+        HookFeatures(tab);
         if (select) Tabs.SelectedItem = item;
         try
         {
@@ -128,9 +131,11 @@ public sealed partial class MainWindow : Window
         var profile = _services.Network.EffectiveProfile(tab.CountryId, tab.GroupId);
         if (tab.CountryId != null || group?.ProfileId != null)
             panel.Children.Add(new TextBlock { Text = profile.Flag, FontSize = 12, VerticalAlignment = VerticalAlignment.Center });
-        panel.Children.Add(new TextBlock { Text = tab.IsLoading ? "Loading…" : tab.Title, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 180, VerticalAlignment = VerticalAlignment.Center });
+        var hidden = IsLockedTab(tab);
+        var title = hidden ? "Private tab" : tab.Title;
+        panel.Children.Add(new TextBlock { Text = hidden ? title : tab.IsLoading ? "Loading…" : title, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 180, VerticalAlignment = VerticalAlignment.Center });
         item.Header = panel;
-        var tip = tab.Title;
+        var tip = title;
         if (group != null) tip += " · " + group.Name;
         if (tab.IsPrivate) tip += " · Private";
         ToolTipService.SetToolTip(item, tip);
@@ -143,6 +148,7 @@ public sealed partial class MainWindow : Window
         if (!_tabs.ContainsKey(item)) return;
         UpdateHeader(item, tab);
         if (tab == CurrentTab) UpdateToolbar();
+        SaveSessionSoon();
     }
 
     private void OnAddTabClick(TabView sender, object args) => _ = NewTabAsync(null, _services.Settings.AlwaysPrivate);
@@ -178,7 +184,7 @@ public sealed partial class MainWindow : Window
             ShowNotice("Some tabs were closed", "Another program on this computer took the connection they used. Open them again in a new tab.", InfoBarSeverity.Warning);
     }
 
-    private void CloseTab(TabViewItem item)
+    private void CloseTab(TabViewItem item, bool remember = true)
     {
         if (_tabs.Count == 1 && _tabs.ContainsKey(item))
         {
@@ -187,6 +193,8 @@ public sealed partial class MainWindow : Window
             return;
         }
         if (!_tabs.Remove(item, out var tab)) return;
+        if (remember) RememberClosed(tab);
+        else SaveSessionSoon();
         var index = Tabs.TabItems.IndexOf(item);
         Tabs.TabItems.Remove(item);
         PageHost.Children.Remove(tab.View);
@@ -207,6 +215,8 @@ public sealed partial class MainWindow : Window
         PageHost.Children.Clear();
         var tab = CurrentTab;
         if (tab != null) PageHost.Children.Add(tab.View);
+        ShowLockIfNeeded(tab);
+        CloseFind();
         Notice.IsOpen = false;
         UpdateToolbar();
     }
@@ -218,7 +228,12 @@ public sealed partial class MainWindow : Window
         BackButton.IsEnabled = core?.CanGoBack == true;
         ForwardButton.IsEnabled = core?.CanGoForward == true;
         ReloadIcon.Glyph = tab?.IsLoading == true ? "" : "";
-        if (tab != null && !ReferenceEquals(FocusManager.GetFocusedElement(Content.XamlRoot), AddressBox))
+        var locked = IsLockedTab(tab);
+        AddressBox.IsEnabled = !locked;
+        AddressBox.PlaceholderText = locked ? "Locked" : AddressPlaceholder;
+        if (locked)
+            AddressBox.Text = "";
+        else if (tab != null && !ReferenceEquals(FocusManager.GetFocusedElement(Content.XamlRoot), AddressBox))
             AddressBox.Text = IsOwnPage(tab.Url) ? "" : tab.Url;
         var shieldsUp = _services.Settings.BlockTrackers && _services.Settings.ShieldsUp(tab?.PageHost);
         ShieldIcon.Glyph = shieldsUp ? "" : "";
@@ -226,7 +241,8 @@ public sealed partial class MainWindow : Window
         var profile = tab == null ? _services.Network.Store.DefaultProfile : _services.Network.EffectiveProfile(tab.CountryId, tab.GroupId);
         CountryText.Text = profile.Kind == ProfileKind.Tor ? "🧅" : profile.Flag;
         ToolTipService.SetToolTip(CountryButton, "Going out through " + profile.Name);
-        Title = tab == null ? "One Browser" : $"{tab.Title} - One Browser";
+        Title = tab == null ? "One Browser" : locked ? "Private tab - One Browser" : $"{tab.Title} - One Browser";
+        UpdateFeatureButtons(tab);
     }
 
     private static bool IsOwnPage(string url) => url.Length == 0 || url == "about:blank" || url.StartsWith("data:", StringComparison.Ordinal);
@@ -324,7 +340,8 @@ public sealed partial class MainWindow : Window
         var index = Tabs.TabItems.IndexOf(item);
         var url = IsOwnPage(tab.Url) ? null : tab.Url;
         await NewTabAsync(url, tab.IsPrivate, countryId, groupId, select: true, index: index + 1);
-        CloseTab(item);
+        // Moved, not closed: no "closed tab" entry for it.
+        CloseTab(item, remember: false);
     }
 
     // Menu
@@ -366,6 +383,7 @@ public sealed partial class MainWindow : Window
             }
             MainMenu.Items.Add(move);
         }
+        AddFeatureMenuItems();
         MainMenu.Items.Add(new MenuFlyoutSeparator());
         Add("Tab groups…", "", async () => await GroupsDialog.ShowAsync(Content.XamlRoot, _services, RefreshHeaders));
         Add("Country profiles, Tor and DNS…", "", async () => { await NetworkDialog.ShowAsync(Content.XamlRoot, _services); RefreshHeaders(); });
@@ -527,7 +545,12 @@ public sealed partial class MainWindow : Window
         try
         {
             _services.Settings.Save();
-            if (_services.Settings.ClearOnExit) await _services.Web.ClearAllAsync(NormalProfiles());
+            SaveSessionNow();
+            if (_services.Settings.ClearOnExit)
+            {
+                await _services.Web.ClearAllAsync(NormalProfiles());
+                _services.Library.ClearHistory();
+            }
             foreach (var tab in _tabs.Values)
             {
                 tab.DeletePrivateData();

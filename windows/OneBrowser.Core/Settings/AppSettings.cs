@@ -17,6 +17,14 @@ public sealed class AppSettings
     public bool HttpsOnly { get; set; } = true;
     /// <summary>Known phishing and malware sites show a warning first.</summary>
     public bool WarnDangerousSites { get; set; } = true;
+    /// <summary>Answers cookie pop-ups with "reject" and hides the rest (cookie-banners.js).</summary>
+    public bool BlockCookieBanners { get; set; } = true;
+    /// <summary>Small per-site changes to canvas and audio read-backs (fingerprint.js).</summary>
+    public bool FingerprintProtection { get; set; } = true;
+    /// <summary>Private tabs lock after 5 minutes in the background; Windows Hello unlocks them.</summary>
+    public bool LockPrivateTabs { get; set; }
+    /// <summary>Normal tabs come back when One Browser starts (never private ones).</summary>
+    public bool RestoreTabs { get; set; } = true;
     /// <summary>A private tab, or one going out through Tor, a proxy or a server, asks before a link opens another app (which goes online directly).</summary>
     public bool AskBeforeOtherApps { get; set; } = true;
     /// <summary>"Block video ads": removes ads from video players on websites (tools/pagescripts).</summary>
