@@ -16,6 +16,17 @@ final class BrowserUITests: XCTestCase {
         app.textFields.matching(NSPredicate(format: "placeholderValue CONTAINS 'enter website'")).firstMatch
     }
 
+    /// A row in Settings. Its label ends with its value, such as "Tor, Off".
+    private func row(_ name: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+    }
+
+    /// Rows further down don't exist until the list gets there.
+    private func scrollTo(_ element: XCUIElement) {
+        for _ in 0..<10 where !(element.exists && element.isHittable) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(element.isHittable, "\(element) isn't on the screen")
+    }
+
     func testStartsOnTheStartPage() {
         XCTAssertTrue(app.staticTexts["One Browser"].waitForExistence(timeout: 10))
         XCTAssertTrue(addressField.exists)
@@ -145,11 +156,9 @@ final class BrowserUITests: XCTestCase {
         app.buttons["More"].tap()
         app.buttons["Settings"].tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
-        let profilesRow = app.buttons["Country Profiles"]
-        if !profilesRow.exists { app.swipeUp() }
-        XCTAssertTrue(app.buttons["Private DNS"].exists || app.staticTexts["Private DNS"].exists)
-        XCTAssertTrue(app.buttons["Tor"].exists || app.staticTexts["Tor"].exists)
-        profilesRow.tap()
+        scrollTo(row("Tor"))
+        XCTAssertTrue(row("Private DNS").exists)
+        row("Country Profiles").tap()
         XCTAssertTrue(app.navigationBars["Country Profiles"].waitForExistence(timeout: 5))
         app.buttons["Add Profile"].tap()
         app.buttons["Paste a Link"].tap()
