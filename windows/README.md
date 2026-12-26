@@ -73,9 +73,15 @@ WebView2 updates itself with Windows, so web security fixes need no release.
 
 ## Crash reports
 
-Off unless the user turns on Settings > Send crash reports (`OneBrowser/CrashReporting.cs`,
-Sentry SDK). `OneBrowser.Core/Settings/CrashScrubber.cs` removes URLs, hosts, IPs, emails
-and account names first; its tests share their cases with the iPhone/Mac and Android apps.
-Sentry project: onebrowser-windows (org delevance). An empty DSN would leave the switch and
-the SDK's start-up out. Both projects build with `DebugType` embedded, so reports show file
-names and line numbers with no symbol upload step.
+The app sends none itself (Sentry was removed). Windows Error Reporting sends
+real crashes and hangs to Microsoft when the PC's diagnostic data setting
+allows it, and Partner Center > Health shows them for 30 days. The Store
+upload carries the symbols (`.appxsym`, `AppxSymbolPackageEnabled`) so those
+stacks show function names. Errors the app survives stay in the local
+`errors.log`.
+
+## Default browser
+
+The package registers for `http`, `https`, `.htm` and `.html`, so Windows
+lists One Browser under Settings > Apps > Default apps. Settings > Default
+browser opens that page; Windows doesn't let an app make itself the default.

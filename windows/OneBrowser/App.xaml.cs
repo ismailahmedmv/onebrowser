@@ -15,7 +15,6 @@ public partial class App : Application
         {
             // Keep the browser open; a bad page or a failed call shouldn't close every tab.
             Services.Current?.LogError(e.Exception);
-            CrashReporting.Report(e.Exception);
             e.Handled = true;
             // With no window yet there is nothing to keep open, and a process
             // without one would still hold the one-copy key: later launches
@@ -40,16 +39,15 @@ public partial class App : Application
                 return;
             }
         }
-        catch (Exception e)
+        catch (Exception)
         {
             // Couldn't hand over: close rather than linger without a window.
-            CrashReporting.Report(e);
             Exit();
             return;
         }
         main.Activated += (_, e) =>
         {
-            var url = e.Data is Windows.ApplicationModel.Activation.ILaunchActivatedEventArgs launch ? FirstUrl(launch.Arguments) : null;
+            var url = UrlFrom(e);
             _window?.DispatcherQueue.TryEnqueue(() => _window.OpenFromOtherLaunch(url));
         };
 
@@ -62,11 +60,11 @@ public partial class App : Application
         catch (Exception e)
         {
             Services.Current?.LogError(e);
-            CrashReporting.Report(e);
             Quit();
             return;
         }
-        var start = Environment.GetCommandLineArgs().Skip(1).FirstOrDefault(a => a.StartsWith("http", StringComparison.OrdinalIgnoreCase));
+        var start = UrlFrom(AppInstance.GetCurrent().GetActivatedEventArgs())
+            ?? Environment.GetCommandLineArgs().Skip(1).FirstOrDefault(a => a.StartsWith("http", StringComparison.OrdinalIgnoreCase));
         await _window.OpenFirstTabAsync(start);
     }
 
@@ -76,6 +74,33 @@ public partial class App : Application
         try { AppInstance.GetCurrent().UnregisterKey(); }
         catch (Exception) { }
         Exit();
+    }
+
+    /// <summary>
+    /// What a launch asks to open: a web link clicked in another app (One
+    /// Browser as the default browser), a .htm/.html file, or an address on
+    /// the command line.
+    /// </summary>
+    private static string? UrlFrom(AppActivationArguments args)
+    {
+        try
+        {
+            switch (args.Data)
+            {
+                case Windows.ApplicationModel.Activation.IProtocolActivatedEventArgs p
+                    when p.Uri.Scheme is "http" or "https":
+                    return p.Uri.AbsoluteUri;
+                case Windows.ApplicationModel.Activation.IFileActivatedEventArgs f
+                    when f.Files.Count > 0 && f.Files[0] is Windows.Storage.IStorageFile file && file.Path.Length > 0:
+                    return new Uri(file.Path).AbsoluteUri;
+                case Windows.ApplicationModel.Activation.ILaunchActivatedEventArgs l:
+                    return FirstUrl(l.Arguments);
+            }
+        }
+        catch (Exception e) when (e is InvalidCastException or UriFormatException or System.Runtime.InteropServices.COMException)
+        {
+        }
+        return null;
     }
 
     /// <summary>The first web address in a command line, if any.</summary>
