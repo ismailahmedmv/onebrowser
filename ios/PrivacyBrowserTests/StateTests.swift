@@ -25,6 +25,13 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(settings.totalBlocked, 0)
     }
 
+    func testTheOldCrashReportChoiceIsRemoved() {
+        let defaults = freshDefaults()
+        defaults.set(true, forKey: "sendCrashReports")
+        _ = AppSettings(defaults: defaults)
+        XCTAssertNil(defaults.object(forKey: "sendCrashReports"))
+    }
+
     func testShieldsPerSite() {
         let settings = AppSettings(defaults: freshDefaults())
         XCTAssertTrue(settings.shieldsUp(for: nil))

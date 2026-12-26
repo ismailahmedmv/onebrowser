@@ -38,8 +38,6 @@ final class AppState {
             }
         }
         settings = AppSettings()
-        // First, so a crash while starting up is caught too (if allowed).
-        CrashReporting.apply(enabled: settings.sendCrashReports)
         blocker = ContentBlocker()
         network = AppNetwork(profiles: ProfileStore())
         // The engine must be running before the first web view is made.

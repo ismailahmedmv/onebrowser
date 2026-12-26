@@ -113,14 +113,6 @@ struct SettingsView: View {
                     Text("Use your own proxy or server, Tor and encrypted DNS. One Browser never sends your browsing through servers of its own.")
                 }
 
-                if CrashReporting.isAvailable {
-                    Section {
-                        Toggle("Send Crash Reports", isOn: $settings.sendCrashReports)
-                    } footer: {
-                        Text("When One Browser crashes, sends the developer what went wrong in the app's code, the app version and your device model. Never the sites you visit, what you type, your servers or your IP address.")
-                    }
-                }
-
                 Section("About") {
                     LabeledContent("Version", value: Self.version)
                     NavigationLink("Privacy Policy") { PrivacyPolicyView() }

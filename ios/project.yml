@@ -10,10 +10,6 @@ packages:
   Tor:
     url: https://github.com/iCepa/Tor.framework
     from: "409.18.1"
-  # Crash reports, only when the user turns them on (Settings/CrashReporting.swift).
-  Sentry:
-    url: https://github.com/getsentry/sentry-cocoa
-    exactVersion: "9.37.0"
 targets:
   PrivacyBrowser:
     type: application
@@ -45,8 +41,6 @@ targets:
       - package: Tor
         product: CTor
         platformFilter: iOS
-      - package: Sentry
-        product: Sentry
     postCompileScripts:
       # Mac only: copies tor into the app and signs it for the sandbox.
       - name: Bundle tor (Mac)
@@ -90,7 +84,8 @@ targets:
         "SWIFT_ACTIVE_COMPILATION_CONDITIONS[sdk=iphonesimulator*]": "$(inherited) TOR"
         # The Bundle tor step reads files outside the project folder.
         ENABLE_USER_SCRIPT_SANDBOXING: NO
-        # Symbol files, so crash reports show file names and line numbers.
+        # Symbol files go in every archive and up to App Store Connect with it,
+        # so the crash reports in Xcode's Organizer show file names and lines.
         DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
         # Several windows on iPad and Mac.
