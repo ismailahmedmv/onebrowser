@@ -26,6 +26,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -228,6 +229,15 @@ class TabManager(
 
     /** A new tab of the kind chosen in settings: private, or normal. */
     fun newDefaultTab(url: String? = null): BrowserTab = newTab(url, isPrivate = settings.alwaysPrivate)
+
+    /** Goes up when another app sends a link, so the interface shows its page. */
+    var linksOpened by mutableIntStateOf(0)
+        private set
+
+    fun openFromOtherApp(url: String) {
+        newDefaultTab(url)
+        linksOpened += 1
+    }
 
     // region Tab groups
 

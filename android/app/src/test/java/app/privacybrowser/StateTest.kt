@@ -1,13 +1,16 @@
 package app.privacybrowser
 
+import android.app.role.RoleManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.os.Looper
+import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
 import app.privacybrowser.blocking.Blocker
 import app.privacybrowser.blocking.ListStore
 import app.privacybrowser.blocking.ListUpdater
 import app.privacybrowser.settings.AppSettings
+import app.privacybrowser.settings.DefaultBrowser
 import app.privacybrowser.settings.SearchEngine
 import java.io.File
 import java.time.Duration
@@ -115,6 +118,29 @@ class AppSettingsTest {
         assertFalse(reloaded.blockTrackersNow)
         assertEquals(listOf("a.com", "b.com"), reloaded.shieldsDownSites)
         assertEquals(12, reloaded.totalBlocked)
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+class DefaultBrowserTest {
+    private val roles get() = shadowOf(context.getSystemService(RoleManager::class.java))
+
+    @Config(sdk = [35])
+    @Test fun asksThroughAndroidsRole() {
+        assertFalse(DefaultBrowser.isOneBrowser(context))
+        assertEquals("the phone has no such role", Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS, DefaultBrowser.chooser(context, ask = true).action)
+        roles.addAvailableRole(RoleManager.ROLE_BROWSER)
+        assertEquals("android.app.role.action.REQUEST_ROLE", DefaultBrowser.chooser(context, ask = true).action)
+        assertEquals(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS, DefaultBrowser.chooser(context, ask = false).action)
+        roles.addHeldRole(RoleManager.ROLE_BROWSER)
+        assertTrue(DefaultBrowser.isOneBrowser(context))
+        assertEquals("to change it back", Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS, DefaultBrowser.chooser(context, ask = true).action)
+    }
+
+    @Config(sdk = [28])
+    @Test fun olderPhonesOpenTheDefaultAppsSettings() {
+        assertTrue("the only app here that opens links", DefaultBrowser.isOneBrowser(context))
+        assertEquals(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS, DefaultBrowser.chooser(context, ask = true).action)
     }
 }
 
