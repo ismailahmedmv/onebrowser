@@ -68,13 +68,11 @@ enum AppStartup {
             clearing = Task { await firstWindowStore().burnEverything() }
         }
         watchApp(app)
-        async let bridges: Void = refreshBridges(app.network)
         // Phishing list, and new lists and switches if the last check was a
         // day ago (shared by all windows).
         async let lists: Void = refreshLists()
         await app.blocker.load(from: TabStore.sharedLists)
         await firstWindowStore().applyBlockingToAllTabs()
-        await bridges
         await lists
     }
 
@@ -117,12 +115,6 @@ enum AppStartup {
             MainActor.assumeIsolated {
                 if let store = TabStore.all.first { store.appCameBack() } else { app.network.refresh() }
             }
-        }
-    }
-
-    private static func refreshBridges(_ network: AppNetwork) async {
-        if network.profiles.torEnabled, network.profiles.bridgeMode != .none {
-            await TorBridges.refresh()
         }
     }
 }

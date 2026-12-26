@@ -25,7 +25,7 @@ public sealed class AppSettings
     public bool LockPrivateTabs { get; set; }
     /// <summary>Normal tabs come back when One Browser starts (never private ones).</summary>
     public bool RestoreTabs { get; set; } = true;
-    /// <summary>A private or Tor tab asks before a link opens another app (which goes online directly).</summary>
+    /// <summary>A private tab, or one going out through Tor, a proxy or a server, asks before a link opens another app (which goes online directly).</summary>
     public bool AskBeforeOtherApps { get; set; } = true;
     /// <summary>"Block video ads": removes ads from video players on websites (tools/pagescripts).</summary>
     public bool BlockVideoAds { get; set; } = true;

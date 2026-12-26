@@ -5,8 +5,8 @@ plugins {
 
 android {
     namespace = "app.privacybrowser"
-    // 37.1, because the newest Compose asks for it.
-    compileSdk { version = release(37) { minorApiLevel = 1 } }
+    // 37.2, because the Tor library asks for it.
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
     // Strips the native libraries and keeps their names for Google Play. Without
     // it, Gradle wants one exact version (tools/build.sh and GitHub set this).
     System.getenv("ANDROID_NDK_HOME")?.let { ndkPath = it }

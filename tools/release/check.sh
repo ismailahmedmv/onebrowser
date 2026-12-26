@@ -81,6 +81,12 @@ published_lists() {
     python3 "$lists/tools/check_lists.py" --live
 }
 step "Published lists (what phones download)" published_lists
+# Without them the apps download nothing, and phishing warnings have no list.
+list_keys() {
+  grep -qE '^[A-Za-z0-9+/]+=*$' lists/list-keys.txt || {
+    echo "lists/list-keys.txt has no keys yet: MAINTENANCE.md, \"Signed lists\"."; return 1; }
+}
+step "The apps know the lists' signing keys" list_keys
 
 # ---- 6. Accessibility audits in the real app ----
 if [[ $DEVICE == 0 ]]; then

@@ -9,7 +9,7 @@ from one command, `tools/build.sh`.
 | What | How | Where to look if it stops |
 | --- | --- | --- |
 | Ad, tracker and phishing lists, remote switches | GitHub rebuilds, signs and publishes them every Monday in [onebrowser-lists](https://github.com/ismailahmedmv/onebrowser-lists). The apps read one small signed file there once a day and download only what changed. The repo must be public, or the apps get "not found". | If a weekly run fails, GitHub opens an issue there and e-mails you. `python3 tools/check_lists.py --live` in onebrowser-lists says whether phones get a complete set. |
-| Tor bridges | iPhone, iPad, Mac and Android ask the Tor Project for fresh bridges about once a day when Tor and bridges are on. Windows asks when the person presses the button for newer bridges. | Nothing to do. |
+| Tor bridges | iPhone, iPad, Mac and Android ask the Tor Project for fresh bridges about once a day, through Tor itself, while the built-in bridges are in use. Windows asks when the person presses the button for newer bridges. | Nothing to do. |
 | Tests | Started by hand: the workflows below, or `tools/build.sh test` on the Mac. | The run's page on GitHub, or the command's output. |
 | Library updates | Dependabot opens grouped update PRs once a month (`.github/dependabot.yml`); free, no Actions minutes. | The repo's Pull requests and Security tabs. |
 

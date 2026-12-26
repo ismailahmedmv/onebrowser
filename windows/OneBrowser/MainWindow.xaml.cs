@@ -28,6 +28,7 @@ public sealed partial class MainWindow : Window
         AddKeyboardShortcuts();
         InitFeatures();
         services.Network.Changed += () => DispatcherQueue.TryEnqueue(ShowEngineProblem);
+        services.Network.PortLost += user => DispatcherQueue.TryEnqueue(() => _ = CloseLostTabsAsync(user));
         AppWindow.Closing += (sender, e) =>
         {
             if (_shutDown) return;
@@ -77,6 +78,7 @@ public sealed partial class MainWindow : Window
         try
         {
             await tab.InitializeAsync();
+            if (tab.IsClosed) return tab;
         }
         catch (Exception e)
         {
@@ -152,6 +154,35 @@ public sealed partial class MainWindow : Window
     private void OnAddTabClick(TabView sender, object args) => _ = NewTabAsync(null, _services.Settings.AlwaysPrivate);
 
     private void OnTabCloseRequested(TabView sender, TabViewTabCloseRequestedEventArgs args) => CloseTab(args.Tab);
+
+    /// <summary>
+    /// Another program took the local port these tabs' browser uses (after the
+    /// network engine restarted), so the tabs close before any more traffic
+    /// goes there. New tabs get a new port.
+    /// </summary>
+    private async Task CloseLostTabsAsync(string user)
+    {
+        var lost = _tabs.Where(kv => kv.Value.User == user).Select(kv => kv.Key).ToList();
+        if (lost.Count == 0) return;
+        _services.Web.Forget(user);
+        if (lost.Count == _tabs.Count)
+        {
+            try
+            {
+                await new ContentDialog
+                {
+                    XamlRoot = Content.XamlRoot,
+                    Title = "One Browser has to close",
+                    Content = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = "Another program on this computer took the connection One Browser's tabs use, so they can't safely go on. Start One Browser again." },
+                    CloseButtonText = "Close",
+                }.ShowAsync();
+            }
+            catch (Exception e) { _services.LogError(e); }
+        }
+        foreach (var item in lost) CloseTab(item);
+        if (_tabs.Count > 0)
+            ShowNotice("Some tabs were closed", "Another program on this computer took the connection they used. Open them again in a new tab.", InfoBarSeverity.Warning);
+    }
 
     private void CloseTab(TabViewItem item, bool remember = true)
     {
@@ -379,14 +410,16 @@ public sealed partial class MainWindow : Window
 
     private bool _askingOtherApp;
 
-    /// <summary>Asks before a private or Tor tab hands a link to another app.</summary>
+    /// <summary>Asks before a private tab, or one with Tor, a proxy or a server, hands a link to another app.</summary>
     private async Task AskOtherAppAsync(BrowserTab tab, string uri)
     {
         if (_askingOtherApp || !Uri.TryCreate(uri, UriKind.Absolute, out var parsed)) return;
         _askingOtherApp = true;
         try
         {
-            var what = tab.IsPrivate ? "a private tab" : "a Tor tab";
+            var profile = _services.Network.EffectiveProfile(tab.CountryId, tab.GroupId);
+            var tor = profile.Kind == ProfileKind.Tor;
+            var what = tab.IsPrivate ? "a private tab" : tor ? "a Tor tab" : "a tab going out through " + profile.Name;
             var dialog = new ContentDialog
             {
                 XamlRoot = Content.XamlRoot,
@@ -394,7 +427,7 @@ public sealed partial class MainWindow : Window
                 Content = new TextBlock
                 {
                     TextWrapping = TextWrapping.Wrap,
-                    Text = $"This page in {what} wants to open a \"{parsed.Scheme}:\" link in another app. That app goes online directly, not through {(tab.IsPrivate ? "this tab's settings" : "Tor")}, and can reveal your real address.",
+                    Text = $"This page in {what} wants to open a \"{parsed.Scheme}:\" link in another app. That app goes online directly, not through {(tab.IsPrivate ? "this tab's settings" : tor ? "Tor" : profile.Name)}, and can reveal your real address.",
                 },
                 PrimaryButtonText = "Open app",
                 CloseButtonText = "Cancel",
@@ -536,6 +569,7 @@ public sealed partial class MainWindow : Window
     /// <summary>Another launch of One Browser (a link from another app): open it here.</summary>
     public void OpenFromOtherLaunch(string? url)
     {
+        if (_shuttingDown) return;
         AppWindow.Show();
         Activate();
         if (url != null || _tabs.Count == 0) _ = NewTabAsync(url, _services.Settings.AlwaysPrivate);

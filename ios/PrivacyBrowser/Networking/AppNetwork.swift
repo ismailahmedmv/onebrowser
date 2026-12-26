@@ -11,7 +11,21 @@ final class AppNetwork {
 
     init(profiles: ProfileStore) {
         self.profiles = profiles
-        tor.onSocksPortChange = { [weak self] _ in self?.applyEngine() }
+        tor.onSocksPortChange = { [weak self] _ in
+            self?.applyEngine()
+            self?.keepBridgesFresh()
+        }
+        tor.onReady = { [weak self] in self?.keepBridgesFresh() }
+    }
+
+    /// Asks for fresh bridges over Tor, about once a day while Tor uses the
+    /// built-in ones. Tor is connected, so it keeps the bridges it has and
+    /// takes the new ones the next time it's set up.
+    private func keepBridgesFresh() {
+        guard profiles.torEnabled, profiles.bridgeMode.isBuiltin, tor.state == .ready, tor.socksPort != 0,
+              TorBridges.isRefreshDue() else { return }
+        let port = tor.socksPort
+        Task { await TorBridges.refresh(torPort: port) }
     }
 
     var privateDNSOn: Bool { profiles.dohURL(presets: engine.dnsPresets) != nil }
@@ -38,7 +52,10 @@ final class AppNetwork {
 
     /// Call when the app comes back on screen: iOS can take the engine's port
     /// away while the app is suspended. Cheap when nothing is wrong.
-    func refresh() { applyEngine() }
+    func refresh() {
+        applyEngine()
+        keepBridgesFresh()
+    }
 
     private func applyEngine() {
         if profiles.unreadable {

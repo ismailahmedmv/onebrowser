@@ -186,6 +186,22 @@ func TestFrontReusesWantedPort(t *testing.T) {
 	}
 }
 
+func TestFrontRefusesATakenPortWhenExact(t *testing.T) {
+	c := startHost(t)
+	c.call("start", map[string]any{"config": config()})
+	taken, _ := net.Listen("tcp", "127.0.0.1:0")
+	defer taken.Close()
+	port := taken.Addr().(*net.TCPAddr).Port
+	if res, errMsg := c.call("listenAs", map[string]any{"user": "app", "port": port, "exact": true}); errMsg == "" {
+		t.Fatalf("exact listen on a taken port gave %s", res)
+	}
+	// Without exact (a new launch, no browser yet) another port is fine.
+	res, errMsg := c.call("listenAs", map[string]any{"user": "app", "port": port})
+	if errMsg != "" || string(res) == fmt.Sprintf(`{"port":%d}`, port) {
+		t.Fatalf("got %s %s", res, errMsg)
+	}
+}
+
 func TestTorrcOptionsPassThrough(t *testing.T) {
 	c := startHost(t)
 	res, errMsg := c.call("torrcOptions", map[string]any{"exitCountry": "de", "bridges": []string{}, "transportPorts": map[string]int{}})

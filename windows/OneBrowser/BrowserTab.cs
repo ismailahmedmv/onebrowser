@@ -75,13 +75,14 @@ public sealed class BrowserTab
     /// <summary>A pop-up was stopped; the address is what it wanted to open.</summary>
     public event Action<BrowserTab, string>? PopupBlocked;
     /// <summary>
-    /// A private or Tor tab's page wants to open another app. The handler
+    /// A page in a private tab, or one going out through Tor, a proxy or a
+    /// server, wants to open another app. The handler
     /// asks, and opens the address itself if allowed (WebView2 is told not to).
     /// </summary>
     public event Action<BrowserTab, CoreWebView2LaunchingExternalUriSchemeEventArgs>? OtherAppWanted;
 
     /// <summary>A private tab, or one that goes out through Tor: another app would skip that.</summary>
-    public bool IsSensitive => IsPrivate || _services.Network.EffectiveProfile(CountryId, GroupId).Id == OneBrowser.Core.Network.CountryProfile.TorId;
+    public bool IsSensitive => IsPrivate || _services.Network.EffectiveProfile(CountryId, GroupId).Kind != OneBrowser.Core.Network.ProfileKind.Direct;
     public event Action<BrowserTab, bool>? FullScreenChanged;
     /// <summary>A web page finished loading, or its title arrived: for history (normal tabs only).</summary>
     public event Action<BrowserTab>? PageVisited;
@@ -116,6 +117,14 @@ public sealed class BrowserTab
         await View.EnsureCoreWebView2Async(environment, options);
         var core = View.CoreWebView2;
         _core = core;
+        if (IsClosed)
+        {
+            // Closed while WebView2 was starting: its private profile goes now too.
+            if (_openerProfile == null) DeletePrivateData();
+            try { View.Close(); }
+            catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+            return;
+        }
 
         var s = core.Settings;
         s.IsPasswordAutosaveEnabled = false;
@@ -263,12 +272,22 @@ public sealed class BrowserTab
     private void OnBasicAuthenticationRequested(CoreWebView2 sender, CoreWebView2BasicAuthenticationRequestedEventArgs e)
     {
         if (!_services.Network.IsFrontChallenge(e.Challenge)) return;
+        if (_services.Network.IsLost(User))
+        {
+            // The port is someone else's now: never give them the password.
+            e.Cancel = true;
+            return;
+        }
         e.Response.UserName = OneBrowser.Core.Network.AppNetwork.FrontUser;
         e.Response.Password = _services.Network.FrontPassword;
     }
 
+    /// <summary>Set by Close; a tab can close before WebView2 has started.</summary>
+    public bool IsClosed { get; private set; }
+
     public void Close()
     {
+        IsClosed = true;
         try { View.Close(); }
         catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
     }

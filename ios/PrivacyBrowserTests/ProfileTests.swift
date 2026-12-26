@@ -41,6 +41,19 @@ final class ProfileStoreTests: XCTestCase {
         XCTAssertEqual(BridgeMode(saved: nil), .none)
     }
 
+    func testBridgesAreAskedForOnceADay() {
+        let key = "torBridgesAsked", saved = UserDefaults.standard.object(forKey: key)
+        defer { UserDefaults.standard.set(saved, forKey: key) }
+        let now = Date.now
+        UserDefaults.standard.removeObject(forKey: key)
+        XCTAssertTrue(TorBridges.isRefreshDue(now: now))
+        UserDefaults.standard.set(now, forKey: key)
+        XCTAssertFalse(TorBridges.isRefreshDue(now: now + 3600))
+        XCTAssertTrue(TorBridges.isRefreshDue(now: now + 86_400))
+        XCTAssertTrue(TorBridges.isRefreshDue(now: now - 3600), "the clock was wrong")
+        XCTAssertFalse(BridgeMode.custom.isBuiltin)
+    }
+
     func testProfilesAreKeptInTheKeychain() {
         let defaults = freshDefaults()
         let store = ProfileStore(defaults: defaults, keychain: keychain)

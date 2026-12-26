@@ -5,6 +5,7 @@ import SwiftUI
 struct BrowserView: View {
     @Environment(TabStore.self) private var store
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(WindowUI.self) private var ui
     @State private var confirmFire = false
     @State private var noArticle = false
@@ -57,9 +58,11 @@ struct BrowserView: View {
         }
     }
 
-    /// The app link to ask about, but not over locked private tabs: the question names the site.
+    /// The app link to ask about. The question names the site, so not over locked
+    /// private tabs, nor over the cover that hides them in the app switcher.
     private var appLink: BrowserTab.AppLink? {
-        guard let tab = store.selected, !(tab.isPrivate && store.privateLocked) else { return nil }
+        guard let tab = store.selected else { return nil }
+        if tab.isPrivate, store.privateLocked || (!Platform.isMac && scenePhase != .active) { return nil }
         return tab.appLink
     }
 

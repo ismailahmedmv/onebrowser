@@ -26,7 +26,7 @@ One Browser only connects to the places you choose or that a feature needs:
 - Websites you visit, and the search engine you pick (DuckDuckGo by default; you can change it in Settings).
 - Your own proxy or server, when a tab uses a country profile. That server's owner can see the traffic it carries, as with any proxy or VPN.
 - The account provider you add (for example Webshare, NordVPN or Private Internet Access), to fetch your server list using the details you entered.
-- The Tor network, when you use Tor. If you use Tor's bridges, the app may ask the Tor Project's bridge service (bridges.torproject.org) for current ones, about once a day on iPhone, iPad, Mac and Android, and connects to the servers those bridges need.
+- The Tor network, when you use Tor. If you use Tor's bridges, the app connects to the servers those bridges need, and may ask the Tor Project's bridge service (bridges.torproject.org) for current ones: directly when you choose or refresh bridges, and through Tor about once a day on iPhone, iPad, Mac and Android.
 - The private DNS provider you pick (for example Quad9, Cloudflare, Mullvad, AdGuard or NextDNS), which then answers the app's DNS lookups.
 - Cloudflare (www.cloudflare.com/cdn-cgi/trace), only when you test a connection or open "What sites see", to show which IP address and country websites see.
 - GitHub (raw.githubusercontent.com), about once a day, to check for updated ad, tracker and phishing lists and feature switches. This is a plain download that sends nothing about you; like any website, GitHub sees the IP address it comes from.

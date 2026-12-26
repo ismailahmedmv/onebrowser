@@ -146,6 +146,8 @@ struct BrowserWindow: View {
         .onOpenURL { url in
             Task {
                 await AppStartup.cleared()
+                // The link may be what opened this window.
+                makeStore()
                 ui?.openFromOutside(url)
             }
         }

@@ -40,6 +40,8 @@ final class TorService {
     @ObservationIgnored private var transportPorts = "{}"
     @ObservationIgnored private var appliedOptions: [(String, String)] = []
     @ObservationIgnored var onSocksPortChange: ((Int) -> Void)?
+    /// Tor has connected.
+    @ObservationIgnored var onReady: (() -> Void)?
 
     private var dataDirectory: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -189,18 +191,19 @@ final class TorService {
     private func bootstrapped(_ progress: Int, _ summary: String) {
         if case .off = state { return }
         state = progress >= 100 ? .ready : .starting(progress: progress, summary: summary)
+        if progress >= 100 { onReady?() }
     }
 
     /// Asks how far Tor has got (events only report what's new) and which
     /// port it listens on. The port changes when Tor is turned off and on.
     private func readStatus(_ controller: TorController) {
-        controller.getInfo(forKeys: ["status/bootstrap-phase"]) { [weak self] values in
+        controller.getInfoForKeys(["status/bootstrap-phase"]) { [weak self] values in
             let progress = Self.bootstrapProgress(values.first ?? "")
             Task { @MainActor in
                 if let progress { self?.bootstrapped(progress, "") }
             }
         }
-        controller.getInfo(forKeys: ["net/listeners/socks"]) { [weak self] values in
+        controller.getInfoForKeys(["net/listeners/socks"]) { [weak self] values in
             // e.g. "127.0.0.1:49152" (quoted), maybe several.
             let first = values.first?.split(separator: " ").first.map(String.init) ?? ""
             let port = Int(first.trimmingCharacters(in: CharacterSet(charactersIn: "\"")).split(separator: ":").last ?? "") ?? 0
@@ -330,7 +333,9 @@ final class TorService {
                     return
                 }
                 if status.progress >= 100 {
+                    let isNew = self.state != .ready
                     self.state = .ready
+                    if isNew { self.onReady?() }
                 } else {
                     self.state = .starting(progress: status.progress, summary: status.summary)
                 }
@@ -364,14 +369,26 @@ enum TorBridges {
         return map[transport] ?? []
     }
 
-    /// Fetches the current built-in bridges in the background.
-    static func refresh() async {
+    /// Asks the Tor Project for its current built-in bridges, over Tor when its
+    /// SOCKS port is given. Without one the network sees the question, so only
+    /// do that when the person picks a bridge.
+    static func refresh(torPort: Int? = nil) async {
+        UserDefaults.standard.set(Date.now, forKey: askedKey)
         let json: String? = await Task.detached {
             var error: NSError?
-            let out = OnecoreBuiltinBridges(&error)
+            let out = if let torPort { OnecoreBuiltinBridgesThroughTor(torPort, &error) } else { OnecoreBuiltinBridges(&error) }
             return error == nil ? out : nil
         }.value
         if let json { UserDefaults.standard.set(Data(json.utf8), forKey: "torBuiltinBridges") }
+    }
+
+    private static let askedKey = "torBridgesAsked"
+
+    /// A day or more since the app last asked, also if no answer came. A time
+    /// in the future comes from a clock that was wrong then.
+    static func isRefreshDue(now: Date = .now) -> Bool {
+        guard let asked = UserDefaults.standard.object(forKey: askedKey) as? Date else { return true }
+        return !(0..<86_400).contains(now.timeIntervalSince(asked))
     }
 
     static func lines(for mode: BridgeMode, custom: String) throws -> [String] {

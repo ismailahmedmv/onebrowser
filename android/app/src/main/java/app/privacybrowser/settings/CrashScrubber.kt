@@ -38,6 +38,9 @@ object CrashScrubber {
             stackTrace = trace
         }
 
+        /** Not its own trace: the crash's is used, and taking one for each cause costs memory. */
+        override fun fillInStackTrace(): Throwable = this
+
         override fun toString() = if (message == null) kind else "$kind: $message"
     }
 

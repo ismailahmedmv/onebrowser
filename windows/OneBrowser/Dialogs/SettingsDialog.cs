@@ -31,7 +31,7 @@ internal static class SettingsDialog
         panel.Children.Add(Ui.Note("Gives sites less to recognise this PC by: pictures and sound that pages read back get tiny changes that differ between sites and sessions. A few sites may look slightly different."));
         panel.Children.Add(Ui.Toggle("Warn about dangerous sites", s.WarnDangerousSites, v => { s.WarnDangerousSites = v; s.Save(); }));
         panel.Children.Add(Ui.Note("Known phishing and malware sites show a warning first. The check happens on this computer against a list that updates daily; no addresses are sent anywhere."));
-        panel.Children.Add(Ui.Toggle("Ask before a private or Tor tab opens another app", s.AskBeforeOtherApps, v => { s.AskBeforeOtherApps = v; s.Save(); }));
+        panel.Children.Add(Ui.Toggle("Ask before a private tab, or one using Tor or a proxy, opens another app", s.AskBeforeOtherApps, v => { s.AskBeforeOtherApps = v; s.Save(); }));
         panel.Children.Add(Ui.Note("Links such as mailto: or zoommtg: open another app, which goes online directly, not through Tor or your country, and can reveal your real address."));
         panel.Children.Add(Ui.Toggle("Microsoft SmartScreen", s.SmartScreen, v => { s.SmartScreen = v; s.Save(); }));
         panel.Children.Add(Ui.Note("Extra protection from Microsoft against phishing and malware sites and downloads. To do this, SmartScreen sends the addresses of sites you open and files you download to Microsoft. Turn it off to keep them on this computer; One Browser's own warning above still works."));

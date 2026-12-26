@@ -7,6 +7,9 @@ namespace OneBrowser;
 public partial class App : Application
 {
     private MainWindow? _window;
+    /// <summary>Links from other launches that came before the first tab opened.</summary>
+    private readonly List<string?> _pending = [];
+    private bool _ready;
 
     public App()
     {
@@ -48,6 +51,14 @@ public partial class App : Application
         main.Activated += (_, e) =>
         {
             var url = UrlFrom(e);
+            lock (_pending)
+            {
+                if (!_ready)
+                {
+                    _pending.Add(url);
+                    return;
+                }
+            }
             _window?.DispatcherQueue.TryEnqueue(() => _window.OpenFromOtherLaunch(url));
         };
 
@@ -66,6 +77,14 @@ public partial class App : Application
         var start = UrlFrom(AppInstance.GetCurrent().GetActivatedEventArgs())
             ?? Environment.GetCommandLineArgs().Skip(1).FirstOrDefault(a => a.StartsWith("http", StringComparison.OrdinalIgnoreCase));
         await _window.OpenFirstTabAsync(start);
+        string?[] waiting;
+        lock (_pending)
+        {
+            _ready = true;
+            waiting = [.. _pending];
+            _pending.Clear();
+        }
+        foreach (var url in waiting) _window.OpenFromOtherLaunch(url);
     }
 
     /// <summary>Gives up the one-copy key and closes, so the next launch starts fresh.</summary>
