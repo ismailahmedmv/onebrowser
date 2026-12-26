@@ -498,7 +498,7 @@
   },
   {
    "name": "github.com/pion/dtls/v3",
-   "version": "v3.1.13",
+   "version": "v3.1.14",
    "license": "MIT",
    "url": "https://github.com/pion/dtls/v3",
    "platforms": [
