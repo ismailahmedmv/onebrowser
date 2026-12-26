@@ -133,9 +133,22 @@ final class AppSettingsTests: XCTestCase {
     }
 }
 
-/// The app's Info.plist is a file with one key, plus the INFOPLIST_KEY_
-/// settings in project.yml.
+/// The app's Info.plist is a short file, plus the INFOPLIST_KEY_ settings in
+/// project.yml.
 final class InfoPlistTests: XCTestCase {
+    /// What Apple asks of an app that can be the default browser, and what it doesn't allow.
+    func testFollowsApplesRulesForBrowsers() throws {
+        let types = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]])
+        XCTAssertEqual(types.flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }, ["http", "https"])
+        for key in ["NSPhotoLibraryUsageDescription", "NSLocationAlwaysUsageDescription",
+                    "NSLocationAlwaysAndWhenInUseUsageDescription", "NSHomeKitUsageDescription",
+                    "NSBluetoothAlwaysUsageDescription", "NSHealthShareUsageDescription", "NSHealthUpdateUsageDescription"] {
+            XCTAssertNil(Bundle.main.object(forInfoDictionaryKey: key), key)
+        }
+        // Only a Mac needs file types for it.
+        XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CFBundleDocumentTypes") != nil, Platform.isMac)
+    }
+
     func testHasBothParts() throws {
         let transport = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "NSAppTransportSecurity") as? [String: Any])
         XCTAssertEqual(transport["NSAllowsArbitraryLoadsInWebContent"] as? Bool, true, "Continue to Site needs it")
@@ -556,7 +569,34 @@ final class TabStoreTests: XCTestCase {
         XCTAssertNil(tab.loadError)
     }
 
-    // MARK: Links to other apps
+    // MARK: Links from and to other apps
+
+    func testLinksFromOtherAppsOpenInTabsOfTheChosenKind() {
+        let store = makeStore()
+        store.openFromOutside(URL(string: "other-app:x")!)
+        XCTAssertNil(store.tabs[0].url)
+        XCTAssertFalse(store.tabs[0].isLoading)
+
+        let link = URL(string: "https://site.invalid/")!
+        store.openFromOutside(link)
+        XCTAssertEqual(store.tabs.count, 1, "the empty tab will do")
+        store.newTab(isPrivate: true)
+        store.openFromOutside(link)
+        XCTAssertEqual(store.tabs.count, 2, "but not a private one")
+        XCTAssertEqual(store.selected?.isPrivate, false)
+        store.settings.alwaysPrivate = true
+        store.openFromOutside(link)
+        XCTAssertEqual(store.privateTabs.count, 2)
+        XCTAssertEqual(store.selected?.isPrivate, true)
+    }
+
+    func testAnOpenedFileIsntKeptWithTheSavedTabs() {
+        let store = makeStore()
+        let file = URL(fileURLWithPath: "/tmp/page.html")
+        store.tabs[0].restore(from: SavedTab(url: file, title: "Page", profileID: "direct"))
+        XCTAssertNil(store.tabs[0].savedTab().url)
+        XCTAssertEqual(store.tabs[0].savedTab().title, "")
+    }
 
     func testTabsThatHideTheAddressAskBeforeOpeningApps() {
         let store = makeStore()

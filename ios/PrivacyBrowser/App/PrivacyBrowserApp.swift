@@ -49,6 +49,15 @@ final class AppState {
 @MainActor
 enum AppStartup {
     private static var started = false
+    /// "Clear When Leaving", while it's at work or done.
+    private static var clearing: Task<Void, Never>?
+
+    /// Waits until that's done. A link from another app must, or the page it
+    /// opens would be cleared too.
+    static func cleared() async {
+        while !started { try? await Task.sleep(for: .milliseconds(50)) }
+        await clearing?.value
+    }
 
     static func run(_ app: AppState) async {
         guard !started else { return }
@@ -56,7 +65,7 @@ enum AppStartup {
         WindowSessions.removeStaleFiles()
         // On Mac also at launch, in case quitting cut the clearing short.
         if Platform.isMac, app.settings.clearOnExit {
-            Task { await firstWindowStore().burnEverything() }
+            clearing = Task { await firstWindowStore().burnEverything() }
         }
         watchApp(app)
         async let bridges: Void = refreshBridges(app.network)
@@ -91,7 +100,7 @@ enum AppStartup {
                 guard app.settings.clearOnExit else { return }
                 // Finish clearing even if the system suspends the app soon.
                 let task = UIApplication.shared.beginBackgroundTask()
-                Task {
+                clearing = Task {
                     if let store = TabStore.all.first {
                         await store.burnEverything()
                     } else {

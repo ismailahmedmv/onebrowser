@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- iPhone and iPad: lets people choose One Browser as their default
+	     browser. Not used in the build until Apple has granted it (project.yml). -->
+	<key>com.apple.developer.web-browser</key>
+	<true/>
+</dict>
+</plist>

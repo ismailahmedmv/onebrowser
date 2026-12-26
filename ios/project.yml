@@ -19,6 +19,7 @@ targets:
         excludes:
           - "Resources/Tor"
           - "Info.plist"
+          - "Mac/Info.plist"
       # GeoIP files for Tor's exit country, kept as a folder (tools/fetch_tor_assets.sh).
       - path: PrivacyBrowser/Resources/Tor
         type: folder
@@ -54,9 +55,11 @@ targets:
         MARKETING_VERSION: "0.2.0"
         CURRENT_PROJECT_VERSION: "3"
         # Xcode adds the INFOPLIST_KEY_ values below to this file, which holds
-        # the one that has no such setting: web pages may use http ("Continue
-        # to Site" when HTTPS Only is on). The app's own requests may not.
+        # what has no such setting: web pages may use http ("Continue to Site"
+        # when HTTPS Only is on; the app's own requests may not), and web links
+        # can open in the app. The Mac's file says the same, and opens HTML files.
         INFOPLIST_FILE: PrivacyBrowser/Info.plist
+        "INFOPLIST_FILE[sdk=macosx*]": PrivacyBrowser/Mac/Info.plist
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: "One Browser"
         INFOPLIST_KEY_NSCameraUsageDescription: "A website you're using wants the camera, for example to take a photo to upload or for a video call."
@@ -79,6 +82,10 @@ targets:
         # Apple silicon only: macOS 26 is the last release for Intel Macs.
         "ARCHS[sdk=macosx*]": arm64
         "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]": PrivacyBrowser/Mac/OneBrowser-Mac.entitlements
+        # On iPhone and iPad, being the default browser needs an entitlement
+        # Apple grants on request. With it, add this line, and DEFAULT_BROWSER
+        # after TOR in the two below, which shows the row in Settings:
+        #   "CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]": PrivacyBrowser/DefaultBrowser.entitlements
         # Tor.framework on iPhone and iPad; the engine runs tor on Mac.
         "SWIFT_ACTIVE_COMPILATION_CONDITIONS[sdk=iphoneos*]": "$(inherited) TOR"
         "SWIFT_ACTIVE_COMPILATION_CONDITIONS[sdk=iphonesimulator*]": "$(inherited) TOR"

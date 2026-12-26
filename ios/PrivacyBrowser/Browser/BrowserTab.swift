@@ -77,6 +77,13 @@ final class BrowserTab: NSObject, Identifiable {
     /// The ContentBlocker.generation of the rule lists in place; nil for none.
     @ObservationIgnored private var attachedRules: Int?
     @ObservationIgnored private var upgrade = HTTPSUpgrade()
+    /// The HTML file the person opened here, on Mac.
+    @ObservationIgnored private var openedFile: URL? {
+        didSet {
+            oldValue?.stopAccessingSecurityScopedResource()
+            _ = openedFile?.startAccessingSecurityScopedResource()
+        }
+    }
     /// The address LinkCleaner last opened, until a page opens.
     @ObservationIgnored private var cleanedURL: URL?
     @ObservationIgnored private var insecureHostsAllowed: Set<String> = []
@@ -148,7 +155,12 @@ final class BrowserTab: NSObject, Identifiable {
         lostProfileID = nil
         insecureFallback = nil
         upgrade = HTTPSUpgrade()
-        webView.load(URLRequest(url: url))
+        openedFile = url.isFileURL ? url : nil
+        if url.isFileURL {
+            webView.loadFileURL(url, allowingReadAccessTo: url)
+        } else {
+            webView.load(URLRequest(url: url))
+        }
     }
 
     func reload() {
@@ -268,7 +280,7 @@ final class BrowserTab: NSObject, Identifiable {
     /// memory. Private tabs and pop-ups never sleep: their cookies or their
     /// link to the opener would be lost.
     func sleep() {
-        guard let webView = madeWebView, !isPrivate, opener == nil, !webView.isLoading else { return }
+        guard let webView = madeWebView, !isPrivate, opener == nil, url?.isFileURL != true, !webView.isLoading else { return }
         restoreState = webView.interactionState as? Data
         restorePending = true
         close()
@@ -280,6 +292,8 @@ final class BrowserTab: NSObject, Identifiable {
 
     /// What's kept of this tab when the app closes.
     func savedTab() -> SavedTab {
+        // The app may read a file only until it quits.
+        if url?.isFileURL == true { return SavedTab(url: nil, title: "", profileID: profileID, groupID: groupID) }
         let state = (madeWebView?.interactionState as? Data) ?? restoreState
         return SavedTab(url: url, title: title, profileID: lostProfileID ?? profileID, groupID: groupID, state: state)
     }
@@ -541,6 +555,9 @@ extension BrowserTab: WKNavigationDelegate {
         if navigationAction.shouldPerformDownload { return .download }
         let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
         let scheme = target.scheme?.lowercased() ?? ""
+
+        // Only the file the person opened, not one a page points to.
+        if target.isFileURL { return target.path == openedFile?.path ? .allow : .cancel }
 
         // Phone numbers, mail and App Store links open in their apps.
         if scheme != "http" && scheme != "https" && scheme != "about" && scheme != "blob" && scheme != "data" {

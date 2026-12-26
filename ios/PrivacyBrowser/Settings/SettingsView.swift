@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct SettingsView: View {
     @Environment(AppSettings.self) private var settings
@@ -18,6 +19,20 @@ struct SettingsView: View {
                         ForEach(SearchEngine.allCases) { engine in
                             Text(engine.name).tag(engine)
                         }
+                    }
+                }
+
+                if Platform.canBeDefaultBrowser {
+                    Section {
+                        if let link = Platform.defaultBrowserSettings {
+                            Button("Default Browser") { UIApplication.shared.open(link) }
+                        } else {
+                            Text("Default Browser")
+                        }
+                    } footer: {
+                        Text(Platform.isMac
+                             ? "To open links from other apps here, choose One Browser in System Settings > Desktop & Dock > Default web browser."
+                             : "Opens the Settings app. Choose One Browser there to open links from other apps here.")
                     }
                 }
 
