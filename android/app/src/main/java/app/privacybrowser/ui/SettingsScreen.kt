@@ -31,6 +31,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.privacybrowser.BuildConfig
@@ -106,6 +107,15 @@ fun SettingsScreen(manager: TabManager, onBack: () -> Unit, onOpenNetwork: () ->
             }
             SwitchRow("Block video ads", settings.blockVideoAds, "Removes ads from video players on websites") {
                 settings.blockVideoAds = it
+                manager.applyPageScriptSettings()
+            }
+            SwitchRow(
+                "Stronger video ad blocking",
+                settings.blockVideoAds && settings.strongerVideoAds,
+                "Also removes ads that one large video site builds into its own player. Does nothing for other video sites.",
+                enabled = settings.blockVideoAds,
+            ) {
+                settings.strongerVideoAds = it
                 manager.applyPageScriptSettings()
             }
             SwitchRow("Warn about dangerous sites", settings.warnDangerousSites) { settings.warnDangerousSites = it }
@@ -246,11 +256,17 @@ private fun SectionTitle(text: String) {
 }
 
 @Composable
-private fun SwitchRow(label: String, checked: Boolean, summary: String? = null, onChange: (Boolean) -> Unit) {
+private fun SwitchRow(
+    label: String,
+    checked: Boolean,
+    summary: String? = null,
+    enabled: Boolean = true,
+    onChange: (Boolean) -> Unit,
+) {
     ListItem(
         headlineContent = { Text(label) },
         supportingContent = summary?.let { { Text(it) } },
-        trailingContent = { Switch(checked = checked, onCheckedChange = onChange) },
-        modifier = Modifier.clickable { onChange(!checked) },
+        trailingContent = { Switch(checked = checked, onCheckedChange = onChange, enabled = enabled) },
+        modifier = Modifier.clickable(enabled = enabled) { onChange(!checked) }.alpha(if (enabled) 1f else 0.38f),
     )
 }

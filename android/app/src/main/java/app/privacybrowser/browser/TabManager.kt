@@ -849,7 +849,7 @@ class TabManager(
             if (settings.rejectCookieBanners && on(RemoteSwitches.COOKIE_BANNERS)) add(cookieScript, setOf("*"))
             if (settings.fingerprintProtection && on(RemoteSwitches.FINGERPRINT)) add(fingerprintScript, setOf("*"))
             if (settings.blockVideoAds && on(RemoteSwitches.VIDEO_ADS)) add(videoAdsScript, setOf("*"))
-            if (settings.blockVideoAds && on(RemoteSwitches.YOUTUBE)) add(youTubeScript, setOf("https://*.youtube.com", "https://youtube.com", "https://*.youtube-nocookie.com"))
+            if (settings.blockVideoAds && settings.strongerVideoAds && on(RemoteSwitches.YOUTUBE)) add(youTubeScript, setOf("https://*.youtube.com", "https://youtube.com", "https://*.youtube-nocookie.com"))
         }
         tab.pageScriptsShieldsUp = up
     }

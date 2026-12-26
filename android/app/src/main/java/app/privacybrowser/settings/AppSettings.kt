@@ -22,7 +22,7 @@ enum class SearchEngine(val key: String, val displayName: String, private val ba
         Uri.parse(base).buildUpon().appendQueryParameter("q", query).build().toString()
 
     companion object {
-        fun fromKey(key: String?) = entries.firstOrNull { it.key == key } ?: Google
+        fun fromKey(key: String?) = entries.firstOrNull { it.key == key } ?: DuckDuckGo
     }
 }
 
@@ -124,8 +124,10 @@ class AppSettings(context: Context) {
     var rejectCookieBanners by BoolPref(K_COOKIE_BANNERS, true)
     /** Sites get less detail about the device, so they can't recognise it. */
     var fingerprintProtection by BoolPref(K_FINGERPRINT, true)
-    /** Ads in video players: a script for every site, and one more for YouTube's own player. */
+    /** Ads in video players, with a script for every site. */
     var blockVideoAds by BoolPref(K_VIDEO_ADS, prefs.getBoolean(K_OLD_YOUTUBE, true))
+    /** Also ads in YouTube's own player. Off until the person turns it on, and only while [blockVideoAds] is on. */
+    var strongerVideoAds by BoolPref(K_STRONGER_VIDEO_ADS, false)
     /** Known phishing and malware sites show a warning first. */
     var warnDangerousSites by BoolPref(K_DANGEROUS, true)
 
@@ -232,6 +234,7 @@ class AppSettings(context: Context) {
         const val K_COOKIE_BANNERS = "rejectCookieBanners"
         const val K_FINGERPRINT = "fingerprintProtection"
         const val K_VIDEO_ADS = "blockVideoAds"
+        const val K_STRONGER_VIDEO_ADS = "strongerVideoAds"
         /** The setting before it covered every site; its value is the first one of [blockVideoAds]. */
         const val K_OLD_YOUTUBE = "blockYouTubeAds"
         const val K_DANGEROUS = "warnDangerousSites"

@@ -32,7 +32,7 @@ private val context: Context get() = ApplicationProvider.getApplicationContext()
 class AppSettingsTest {
     @Test fun privacyDefaultsAreOn() {
         val settings = AppSettings(context)
-        assertEquals(SearchEngine.Google, settings.searchEngine)
+        assertEquals(SearchEngine.DuckDuckGo, settings.searchEngine)
         assertTrue(settings.blockTrackers)
         assertTrue(settings.blockTrackersNow)
         assertTrue(settings.blockPopups)
@@ -81,6 +81,19 @@ class AppSettingsTest {
         assertTrue(settings.shieldsUp("secret.example", isPrivate = true))
         assertFalse(settings.shieldsUpNow("normal.example", isPrivate = true))
         assertTrue(settings.popupsBlocked("secret.example", isPrivate = true))
+    }
+
+    @Test fun aChosenGoogleStays() {
+        AppSettings(context).searchEngine = SearchEngine.Google
+        assertEquals(SearchEngine.Google, AppSettings(context).searchEngine)
+    }
+
+    @Test fun strongerVideoAdsIsOffForEverybodyAtFirst() {
+        val prefs = context.getSharedPreferences("coral_settings", 0)
+        prefs.edit().putBoolean("blockYouTubeAds", true).putBoolean("blockVideoAds", true).commit()
+        assertFalse(AppSettings(context).strongerVideoAds)
+        AppSettings(context).strongerVideoAds = true
+        assertTrue(AppSettings(context).strongerVideoAds)
     }
 
     @Test fun videoAdsTakesItsFirstValueFromTheOldSetting() {
