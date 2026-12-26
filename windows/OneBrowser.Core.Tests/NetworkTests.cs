@@ -216,7 +216,8 @@ public sealed class SettingsTests
         var path = Path.Combine(Directory.CreateTempSubdirectory().FullName, "settings.json");
         var s = AppSettings.Load(path);
         Assert.IsTrue(s.BlockTrackers && s.BlockPopups && s.HttpsOnly && s.CleanTrackingLinks);
-        Assert.AreEqual("google", s.SearchEngine.Key);
+        Assert.AreEqual("duckduckgo", s.SearchEngine.Key);
+        Assert.IsTrue(s.AskBeforeOtherApps);
         s.SetShields(false, "www.Example.com");
         s.SetPopupsAllowed(true, "games.example");
         s.AlwaysPrivate = true;

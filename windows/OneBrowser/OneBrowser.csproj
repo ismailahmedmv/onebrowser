@@ -24,16 +24,14 @@
     <AppxPackageDir>$(MSBuildThisFileDirectory)..\out\msix\</AppxPackageDir>
     <DefaultLanguage>en-US</DefaultLanguage>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <!-- Crash reports (Sentry): the debug symbols live inside the .dll/.exe, so a report's stack
-         trace has file names and line numbers without uploading .pdb files. Adds no data about
-         the person; the MSIX grows by a few hundred KB. -->
-    <DebugType>embedded</DebugType>
+    <!-- Symbols go into the Store upload (.appxsym), so the crash summaries Windows sends the
+         Store dashboard show function names instead of "!unknown". -->
+    <DebugType>portable</DebugType>
+    <AppxSymbolPackageEnabled>true</AppxSymbolPackageEnabled>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
-    <!-- Crash reports (CrashReporting.cs), only when the user turns them on. -->
-    <PackageReference Include="Sentry" Version="7.1.0" />
   </ItemGroup>
 
   <ItemGroup>

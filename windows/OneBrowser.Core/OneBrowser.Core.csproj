@@ -5,10 +5,7 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>OneBrowser.Core</RootNamespace>
-    <!-- Crash reports (Sentry): the debug symbols live inside the .dll/.exe, so a report's stack
-         trace has file names and line numbers without uploading .pdb files. Adds no data about
-         the person; the MSIX grows by a few hundred KB. -->
-    <DebugType>embedded</DebugType>
+    <DebugType>portable</DebugType>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="OneBrowser.Core.Tests" />

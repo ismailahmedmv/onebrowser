@@ -6,17 +6,19 @@ namespace OneBrowser.Core.Settings;
 
 /// <summary>
 /// The user's browsing settings, kept as JSON in the app's own data folder.
-/// Defaults match the phone apps: everything on, Google for search.
+/// Defaults match the phone apps: everything on, DuckDuckGo for search.
 /// </summary>
 public sealed class AppSettings
 {
-    public string SearchEngineKey { get; set; } = SearchEngine.Google.Key;
+    public string SearchEngineKey { get; set; } = SearchEngine.DuckDuckGo.Key;
     public bool BlockTrackers { get; set; } = true;
     public bool BlockPopups { get; set; } = true;
     public bool CleanTrackingLinks { get; set; } = true;
     public bool HttpsOnly { get; set; } = true;
     /// <summary>Known phishing and malware sites show a warning first.</summary>
     public bool WarnDangerousSites { get; set; } = true;
+    /// <summary>A private or Tor tab asks before a link opens another app (which goes online directly).</summary>
+    public bool AskBeforeOtherApps { get; set; } = true;
     /// <summary>"Block video ads": removes ads from video players on websites (tools/pagescripts).</summary>
     public bool BlockVideoAds { get; set; } = true;
     /// <summary>WebView2's Microsoft Defender SmartScreen check, which sends addresses to Microsoft. On by default.</summary>
@@ -30,8 +32,6 @@ public sealed class AppSettings
     /// <summary>Sites allowed to open pop-ups.</summary>
     public SortedSet<string> PopupSites { get; set; } = new(StringComparer.Ordinal);
     public long TotalBlocked { get; set; }
-    /// <summary>Crash reports go to the developer to fix bugs (CrashReporting.cs). Off unless turned on.</summary>
-    public bool SendCrashReports { get; set; }
 
     [JsonIgnore]
     public SearchEngine SearchEngine

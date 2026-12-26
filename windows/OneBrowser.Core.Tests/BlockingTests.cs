@@ -223,10 +223,11 @@ public sealed class SiteTests
     }
 
     [TestMethod]
-    public void GoogleIsTheDefaultSearch()
+    public void DuckDuckGoIsTheDefaultSearch()
     {
-        Assert.AreEqual(SearchEngine.Google, SearchEngine.FromKey(null));
-        Assert.AreEqual(SearchEngine.DuckDuckGo, SearchEngine.FromKey("duckduckgo"));
+        Assert.AreEqual(SearchEngine.DuckDuckGo, SearchEngine.FromKey(null));
+        Assert.AreEqual(SearchEngine.DuckDuckGo, SearchEngine.FromKey("removed-engine"));
+        Assert.AreEqual(SearchEngine.Google, SearchEngine.FromKey("google"), "a saved choice is kept");
     }
 
     [TestMethod]

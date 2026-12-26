@@ -27,6 +27,8 @@ internal static class SettingsDialog
         panel.Children.Add(Ui.Toggle("HTTPS Only", s.HttpsOnly, v => { s.HttpsOnly = v; s.Save(); }));
         panel.Children.Add(Ui.Toggle("Warn about dangerous sites", s.WarnDangerousSites, v => { s.WarnDangerousSites = v; s.Save(); }));
         panel.Children.Add(Ui.Note("Known phishing and malware sites show a warning first. The check happens on this computer against a list that updates daily; no addresses are sent anywhere."));
+        panel.Children.Add(Ui.Toggle("Ask before a private or Tor tab opens another app", s.AskBeforeOtherApps, v => { s.AskBeforeOtherApps = v; s.Save(); }));
+        panel.Children.Add(Ui.Note("Links such as mailto: or zoommtg: open another app, which goes online directly, not through Tor or your country, and can reveal your real address."));
         panel.Children.Add(Ui.Toggle("Microsoft SmartScreen", s.SmartScreen, v => { s.SmartScreen = v; s.Save(); }));
         panel.Children.Add(Ui.Note("Extra protection from Microsoft against phishing and malware sites and downloads. To do this, SmartScreen sends the addresses of sites you open and files you download to Microsoft. Turn it off to keep them on this computer; One Browser's own warning above still works."));
 
@@ -48,12 +50,14 @@ internal static class SettingsDialog
         panel.Children.Add(clear);
         panel.Children.Add(Ui.Note("Private tabs never keep anything. Each private tab has its own cookies and storage, shared with no other tab."));
 
-        if (CrashReporting.IsAvailable)
-        {
-            panel.Children.Add(Ui.Heading("Help fix bugs"));
-            panel.Children.Add(Ui.Toggle("Send crash reports", s.SendCrashReports, v => { s.SendCrashReports = v; s.Save(); CrashReporting.Apply(v, services.Network); }));
-            panel.Children.Add(Ui.Note("When One Browser crashes, sends the developer what went wrong in the app's code, the app version and your Windows version. Never the sites you visit, what you type, your servers, your IP address or your computer's name."));
-        }
+        panel.Children.Add(Ui.Heading("Default browser"));
+        var makeDefault = new Button { Content = "Make One Browser your default browser…" };
+        makeDefault.Click += async (_, _) => await DefaultBrowser.OpenWindowsSettingsAsync();
+        panel.Children.Add(makeDefault);
+        panel.Children.Add(Ui.Note("Opens Windows Settings, where you choose One Browser for web links. Windows doesn't let apps change this themselves."));
+
+        panel.Children.Add(Ui.Heading("Help fix bugs"));
+        panel.Children.Add(Ui.Note("One Browser sends no crash reports itself. If it crashes, Windows may tell Microsoft, depending on your diagnostic data setting (Settings > Privacy & security > Diagnostics & feedback), and the developer sees a summary in the Microsoft Store dashboard."));
 
         await Ui.Dialog(root, "Settings", panel).ShowAsync();
     }
