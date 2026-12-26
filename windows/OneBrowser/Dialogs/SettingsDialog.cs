@@ -98,6 +98,9 @@ internal static class SettingsDialog
     private static async Task<bool> ClearEverythingAsync(Services services, MainWindow window)
     {
         await services.Web.ClearAllAsync(window.NormalProfiles());
+        // One Browser's own history and closed-tab list too.
+        services.Library.ClearHistory();
+        window.ClearClosedTabs();
         var cleared = window.NormalTabUsers();
         var running = services.Web.Users.ToHashSet();
         var complete = true;

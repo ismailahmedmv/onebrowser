@@ -39,7 +39,10 @@ public sealed class BrowsingLibrary
         _bookmarksPath = Path.Combine(folder, "bookmarks.json");
         _historyPath = Path.Combine(folder, "history.jsonl");
         _sessionPath = Path.Combine(folder, "session.json");
-        _bookmarks = Read(_bookmarksPath, LibraryJson.Default.ListBookmark) ?? [];
+        _bookmarks = (Read(_bookmarksPath, LibraryJson.Default.ListBookmark) ?? [])
+            .Where(b => b != null && !string.IsNullOrEmpty(b.Url))
+            .Select(b => b.Title == null ? b with { Title = Tidy("", b.Url) } : b)
+            .ToList();
         _history = LoadHistory(DateTimeOffset.UtcNow);
     }
 
@@ -104,7 +107,7 @@ public sealed class BrowsingLibrary
                 _history.Add(visit);
             }
             try { File.AppendAllText(_historyPath, JsonSerializer.Serialize(visit, LibraryJson.Default.Visit) + "\n"); }
-            catch (IOException) { }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
         Changed?.Invoke();
     }
@@ -114,7 +117,7 @@ public sealed class BrowsingLibrary
         lock (_lock)
         {
             _history.Clear();
-            try { File.Delete(_historyPath); } catch (IOException) { }
+            try { File.Delete(_historyPath); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
         Changed?.Invoke();
     }
@@ -124,13 +127,15 @@ public sealed class BrowsingLibrary
         var list = new List<Visit>();
         string[] lines;
         try { lines = File.Exists(_historyPath) ? File.ReadAllLines(_historyPath) : []; }
-        catch (IOException) { return list; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return list; }
         foreach (var line in lines)
         {
             Visit? v;
             try { v = JsonSerializer.Deserialize(line, LibraryJson.Default.Visit); }
             catch (JsonException) { continue; }
-            if (v == null || now - v.At > TimeSpan.FromDays(KeepDays)) continue;
+            // A damaged line can lack its address or title.
+            if (v == null || string.IsNullOrEmpty(v.Url) || now - v.At > TimeSpan.FromDays(KeepDays)) continue;
+            if (v.Title == null) v = v with { Title = Tidy("", v.Url) };
             if (list.Count > 0 && list[^1].Url == v.Url && v.At - list[^1].At < Merge) list[^1] = list[^1] with { Title = v.Title };
             else list.Add(v);
         }
@@ -139,7 +144,7 @@ public sealed class BrowsingLibrary
         if (list.Count != lines.Length)
         {
             try { AtomicFile.Write(_historyPath, string.Concat(list.Select(v => JsonSerializer.Serialize(v, LibraryJson.Default.Visit) + "\n"))); }
-            catch (IOException) { }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
         return list;
     }
@@ -156,11 +161,18 @@ public sealed class BrowsingLibrary
                 if (list.Count == 0) File.Delete(_sessionPath);
                 else AtomicFile.Write(_sessionPath, JsonSerializer.Serialize(list, LibraryJson.Default.ListSavedTab));
             }
-            catch (IOException) { }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
     }
 
-    public IReadOnlyList<SavedTab> LoadSession() { lock (_lock) return Read(_sessionPath, LibraryJson.Default.ListSavedTab) ?? []; }
+    public IReadOnlyList<SavedTab> LoadSession()
+    {
+        lock (_lock)
+            return (Read(_sessionPath, LibraryJson.Default.ListSavedTab) ?? [])
+                .Where(t => t != null && IsWebAddress(t.Url ?? ""))
+                .Select(t => t.Title == null ? t with { Title = Tidy("", t.Url) } : t)
+                .ToList();
+    }
 
     public void ClearSession() => SaveSession([]);
 
@@ -175,7 +187,7 @@ public sealed class BrowsingLibrary
     private static T? Read<T>(string path, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type) where T : class
     {
         try { return File.Exists(path) ? JsonSerializer.Deserialize(File.ReadAllText(path), type) : null; }
-        catch (Exception e) when (e is IOException or JsonException) { return null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return null; }
     }
 }
 
@@ -209,4 +221,6 @@ public sealed class ClosedTabs
     }
 
     public bool Remove(SavedTab tab) => _list.Remove(tab);
+
+    public void Clear() => _list.Clear();
 }

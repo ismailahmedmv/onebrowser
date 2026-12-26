@@ -64,4 +64,29 @@ public sealed class LibraryTests
         Assert.HasCount(ClosedTabs.Max, closed.Items);
         Assert.AreEqual($"https://site{ClosedTabs.Max + 2}.example/", closed.TakeLatest()!.Url);
     }
+
+    [TestMethod]
+    public void DamagedEntriesAreSkipped()
+    {
+        var folder = Directory.CreateTempSubdirectory().FullName;
+        var now = DateTimeOffset.UtcNow.ToString("o");
+        File.WriteAllLines(Path.Combine(folder, "history.jsonl"),
+        [
+            $$"""{"url":null,"title":null,"at":"{{now}}"}""",
+            $$"""{"url":"https://example.org/","title":null,"at":"{{now}}"}""",
+        ]);
+        File.WriteAllText(Path.Combine(folder, "bookmarks.json"), """[{"url":null,"title":"x","added":"2026-12-26T00:00:00Z"}]""");
+        File.WriteAllText(Path.Combine(folder, "session.json"), """[{"url":null,"title":null}]""");
+        var lib = new BrowsingLibrary(folder);
+        var found = lib.History("example");
+        Assert.HasCount(1, found);
+        Assert.AreEqual("example.org", found[0].Title);
+        Assert.IsFalse(lib.IsBookmarked("https://example.org/"));
+        Assert.IsEmpty(lib.LoadSession());
+
+        var closed = new ClosedTabs();
+        closed.Add(new SavedTab("https://example.org/", "x", null, null));
+        closed.Clear();
+        Assert.IsNull(closed.TakeLatest());
+    }
 }

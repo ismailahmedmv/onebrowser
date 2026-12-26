@@ -153,7 +153,7 @@ public sealed partial class MainWindow : Window
 
     private void OnTabCloseRequested(TabView sender, TabViewTabCloseRequestedEventArgs args) => CloseTab(args.Tab);
 
-    private void CloseTab(TabViewItem item)
+    private void CloseTab(TabViewItem item, bool remember = true)
     {
         if (_tabs.Count == 1 && _tabs.ContainsKey(item))
         {
@@ -162,7 +162,8 @@ public sealed partial class MainWindow : Window
             return;
         }
         if (!_tabs.Remove(item, out var tab)) return;
-        RememberClosed(tab);
+        if (remember) RememberClosed(tab);
+        else SaveSessionSoon();
         var index = Tabs.TabItems.IndexOf(item);
         Tabs.TabItems.Remove(item);
         PageHost.Children.Remove(tab.View);
@@ -308,7 +309,8 @@ public sealed partial class MainWindow : Window
         var index = Tabs.TabItems.IndexOf(item);
         var url = IsOwnPage(tab.Url) ? null : tab.Url;
         await NewTabAsync(url, tab.IsPrivate, countryId, groupId, select: true, index: index + 1);
-        CloseTab(item);
+        // Moved, not closed: no "closed tab" entry for it.
+        CloseTab(item, remember: false);
     }
 
     // Menu
@@ -511,7 +513,11 @@ public sealed partial class MainWindow : Window
         {
             _services.Settings.Save();
             SaveSessionNow();
-            if (_services.Settings.ClearOnExit) await _services.Web.ClearAllAsync(NormalProfiles());
+            if (_services.Settings.ClearOnExit)
+            {
+                await _services.Web.ClearAllAsync(NormalProfiles());
+                _services.Library.ClearHistory();
+            }
             foreach (var tab in _tabs.Values)
             {
                 tab.DeletePrivateData();

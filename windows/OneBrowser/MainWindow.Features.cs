@@ -17,6 +17,9 @@ namespace OneBrowser;
 public sealed partial class MainWindow
 {
     private readonly ClosedTabs _closed = new();
+
+    /// <summary>"Clear browsing data" forgets the closed tabs too.</summary>
+    public void ClearClosedTabs() => _closed.Clear();
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _sessionTimer;
 
     private void InitFeatures()
@@ -115,12 +118,37 @@ public sealed partial class MainWindow
         var tab = which ?? _closed.TakeLatest();
         if (tab == null) return;
         if (which != null) _closed.Remove(which);
+        if (!RouteStillExists(tab))
+        {
+            ShowNotice("Can't reopen this tab", "Its country or tab group was deleted, so it would go out another way.", InfoBarSeverity.Informational);
+            return;
+        }
         await NewTabAsync(tab.Url, false, tab.CountryId, tab.GroupId);
         if (_libraryPage == LibraryPage.Closed) FillLibrary();
     }
 
+    /// <summary>A saved or closed tab's country and group still exist, so it goes out the same way.</summary>
+    private bool RouteStillExists(SavedTab t)
+    {
+        var store = _services.Network.Store;
+        return (t.CountryId == null || store.Profile(t.CountryId) != null)
+            && (t.GroupId == null || store.Group(t.GroupId) != null);
+    }
+
+    /// <summary>Saved tabs not opened yet (restoring, or offered in the bar): kept in the session until they are.</summary>
+    private readonly List<SavedTab> _pendingRestore = [];
+    private DateTimeOffset? _unsavedSince;
+    private static readonly TimeSpan SaveAtLeastEvery = TimeSpan.FromSeconds(10);
+
     private void SaveSessionSoon()
     {
+        _unsavedSince ??= DateTimeOffset.UtcNow;
+        // Constant changes (a busy page) mustn't put the save off for ever.
+        if (DateTimeOffset.UtcNow - _unsavedSince >= SaveAtLeastEvery)
+        {
+            SaveSessionNow();
+            return;
+        }
         _sessionTimer?.Stop();
         _sessionTimer?.Start();
     }
@@ -129,6 +157,7 @@ public sealed partial class MainWindow
     private void SaveSessionNow()
     {
         _sessionTimer?.Stop();
+        _unsavedSince = null;
         if (_services.Settings.ClearOnExit)
         {
             _services.Library.ClearSession();
@@ -137,7 +166,10 @@ public sealed partial class MainWindow
         var tabs = Tabs.TabItems.OfType<TabViewItem>()
             .Select(i => _tabs.TryGetValue(i, out var t) ? t : null)
             .Where(t => t != null && !t.IsPrivate)
-            .Select(t => new SavedTab(t!.Url, t.Title, t.CountryId, t.GroupId));
+            .Select(t => new SavedTab(t!.Url, t.Title, t.CountryId, t.GroupId))
+            .Concat(_pendingRestore)
+            .DistinctBy(t => (t.Url, t.CountryId, t.GroupId))
+            .ToList();
         _services.Library.SaveSession(tabs);
     }
 
@@ -148,23 +180,39 @@ public sealed partial class MainWindow
     private async Task<bool> RestoreSessionAsync(string? url)
     {
         var saved = _services.Settings.ClearOnExit ? [] : _services.Library.LoadSession();
+        // A tab whose country or group was deleted would load on another route: left out.
+        saved = [.. saved.Where(RouteStillExists)];
         if (saved.Count == 0) return false;
+        _pendingRestore.AddRange(saved);
         if (_services.Settings.RestoreTabs)
         {
-            foreach (var t in saved) await NewTabAsync(t.Url, false, t.CountryId, t.GroupId, select: false);
+            // A link from another app opens first, so quitting mid-restore can't lose it.
             if (url != null) await NewTabAsync(url, _services.Settings.AlwaysPrivate);
-            else Tabs.SelectedIndex = 0;
-            return true;
+            await OpenPendingAsync();
+            if (url == null && Tabs.TabItems.Count > 0) Tabs.SelectedIndex = 0;
+            return Tabs.TabItems.Count > 0;
         }
         await NewTabAsync(url, _services.Settings.AlwaysPrivate);
         var restore = new Button { Content = saved.Count == 1 ? "Restore 1 tab" : $"Restore {saved.Count} tabs" };
         restore.Click += async (_, _) =>
         {
             Notice.IsOpen = false;
-            foreach (var t in saved) await NewTabAsync(t.Url, false, t.CountryId, t.GroupId, select: false);
+            await OpenPendingAsync();
         };
         ShowNotice("Restore your tabs?", $"One Browser closed with {saved.Count} tab{(saved.Count == 1 ? "" : "s")} open. Private tabs are never restored.", InfoBarSeverity.Informational, restore);
         return true;
+    }
+
+    /// <summary>Opens the saved tabs one by one; each leaves the pending list only once its tab exists.</summary>
+    private async Task OpenPendingAsync()
+    {
+        while (_pendingRestore.Count > 0 && !_shuttingDown)
+        {
+            var t = _pendingRestore[0];
+            await NewTabAsync(t.Url, false, t.CountryId, t.GroupId, select: false);
+            _pendingRestore.Remove(t);
+        }
+        SaveSessionSoon();
     }
 
     // Library panel (bookmarks, history, closed tabs)
@@ -404,11 +452,7 @@ public sealed partial class MainWindow
         if (core == null || _findBox == null || IsLockedTab(CurrentTab)) return;
         if (!ReferenceEquals(core, _findCore))
         {
-            if (_findCore != null)
-            {
-                _findCore.Find.MatchCountChanged -= OnFindChanged;
-                _findCore.Find.ActiveMatchIndexChanged -= OnFindChanged;
-            }
+            DetachFind();
             _findCore = core;
             core.Find.MatchCountChanged += OnFindChanged;
             core.Find.ActiveMatchIndexChanged += OnFindChanged;
@@ -441,9 +485,24 @@ public sealed partial class MainWindow
         _findCount.Text = count <= 0 ? "No matches" : $"{Math.Max(sender.ActiveMatchIndex, 1)} of {count}";
     });
 
+    /// <summary>Lets go of the tab the last search was in (it may have closed).</summary>
+    private void DetachFind()
+    {
+        if (_findCore == null) return;
+        try
+        {
+            _findCore.Find.MatchCountChanged -= OnFindChanged;
+            _findCore.Find.ActiveMatchIndexChanged -= OnFindChanged;
+        }
+        catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+        _findCore = null;
+    }
+
     private void FindStep(bool forward)
     {
-        if (_findCore == null || FindHost.Visibility != Visibility.Visible) { ShowFind(); return; }
+        if (FindHost.Visibility != Visibility.Visible) { ShowFind(); return; }
+        // Another tab now: search there first.
+        if (_findCore == null || !ReferenceEquals(_findCore, CurrentTab?.Core)) { _ = StartFindAsync(); return; }
         try { if (forward) _findCore.Find.FindNext(); else _findCore.Find.FindPrevious(); }
         catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
     }
@@ -454,6 +513,7 @@ public sealed partial class MainWindow
         FindHost.Visibility = Visibility.Collapsed;
         try { _findCore?.Find.Stop(); }
         catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+        DetachFind();
         if (_findCount != null) _findCount.Text = "";
     }
 
@@ -482,16 +542,31 @@ public sealed partial class MainWindow
     private bool _locked;
     private Grid? _lockPanel;
 
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _lockTimer;
+
+    private bool ShouldLock => !_locked && _services.Settings.LockPrivateTabs && _tabs.Values.Any(t => t.IsPrivate);
+
     private void OnWindowActivated(object sender, WindowActivatedEventArgs e)
     {
         if (e.WindowActivationState == WindowActivationState.Deactivated)
         {
             _backgroundSince ??= DateTimeOffset.UtcNow;
+            // Lock after 5 minutes even if the window stays visible behind another one.
+            if (_lockTimer == null)
+            {
+                _lockTimer = DispatcherQueue.CreateTimer();
+                _lockTimer.IsRepeating = false;
+                _lockTimer.Tick += (_, _) => { if (_backgroundSince != null && ShouldLock) Lock(); };
+            }
+            _lockTimer.Interval = LockAfter;
+            _lockTimer.Start();
             return;
         }
+        _lockTimer?.Stop();
         var since = _backgroundSince;
         _backgroundSince = null;
-        if (since != null && DateTimeOffset.UtcNow - since >= LockAfter && _services.Settings.LockPrivateTabs && _tabs.Values.Any(t => t.IsPrivate))
+        // The timer can be late (the PC slept): the time away decides.
+        if (since != null && DateTimeOffset.UtcNow - since >= LockAfter && ShouldLock)
             Lock();
     }
 
@@ -536,8 +611,10 @@ public sealed partial class MainWindow
         unlock.Click += async (_, _) => await UnlockAsync();
         panel.Children.Add(unlock);
         var closeAll = new Button { Content = "Close all private tabs", HorizontalAlignment = HorizontalAlignment.Center };
-        closeAll.Click += (_, _) =>
+        closeAll.Click += async (_, _) =>
         {
+            // Closing every tab would quit: keep a new normal tab open instead.
+            if (_tabs.Values.All(t => t.IsPrivate)) await NewTabAsync(null, false);
             foreach (var item in _tabs.Where(kv => kv.Value.IsPrivate).Select(kv => kv.Key).ToList()) CloseTab(item);
             _locked = false;
             RefreshAfterLockChange();
@@ -562,11 +639,23 @@ public sealed partial class MainWindow
         try
         {
             var availability = await Windows.Security.Credentials.UI.UserConsentVerifier.CheckAvailabilityAsync();
-            if (availability == Windows.Security.Credentials.UI.UserConsentVerifierAvailability.Available)
+            switch (availability)
             {
-                var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
-                var result = await Windows.Security.Credentials.UI.UserConsentVerifierInterop.RequestVerificationForWindowAsync(hwnd, "Unlock your private tabs in One Browser");
-                if (result != Windows.Security.Credentials.UI.UserConsentVerificationResult.Verified) return;
+                case Windows.Security.Credentials.UI.UserConsentVerifierAvailability.Available:
+                    var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+                    var result = await Windows.Security.Credentials.UI.UserConsentVerifierInterop.RequestVerificationForWindowAsync(hwnd, "Unlock your private tabs in One Browser");
+                    if (result != Windows.Security.Credentials.UI.UserConsentVerificationResult.Verified) return;
+                    break;
+                // No Windows Hello on this PC, or not set up: nothing to check with, as on Android.
+                case Windows.Security.Credentials.UI.UserConsentVerifierAvailability.DeviceNotPresent:
+                case Windows.Security.Credentials.UI.UserConsentVerifierAvailability.NotConfiguredForUser:
+                    break;
+                default:
+                    // Busy or turned off by policy: stay locked.
+                    ShowNotice("Couldn't unlock", availability == Windows.Security.Credentials.UI.UserConsentVerifierAvailability.DisabledByPolicy
+                        ? "Windows Hello is turned off on this PC by its administrator. You can still close the private tabs."
+                        : "Windows Hello is busy. Try again in a moment.", InfoBarSeverity.Warning);
+                    return;
             }
         }
         catch (Exception e)

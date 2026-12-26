@@ -89,6 +89,10 @@ public sealed class BrowserTab
     /// <summary>Showing the reader version of a page (F9).</summary>
     public bool IsReader { get; private set; }
     private bool _readerNext;
+    /// <summary>Addresses of this tab's reader pages, so Back and Forward into one keep its Reader state.</summary>
+    private readonly List<string> _readerUris = [];
+    /// <summary>The last navigation loaded: an error page's title isn't history.</summary>
+    private bool _lastLoadOk;
 
     /// <summary>Sets up WebView2 in the right browser process and profile.</summary>
     public async Task InitializeAsync()
@@ -134,7 +138,7 @@ public sealed class BrowserTab
         {
             Title = Clean(core.DocumentTitle, Url);
             Changed?.Invoke(this);
-            if (!IsPrivate && _pageHost != null) PageVisited?.Invoke(this);
+            if (!IsPrivate && _pageHost != null && _lastLoadOk) PageVisited?.Invoke(this);
         };
         core.SourceChanged += (_, _) => { Url = core.Source; Changed?.Invoke(this); };
         core.HistoryChanged += (_, _) => Changed?.Invoke(this);
@@ -277,11 +281,17 @@ public sealed class BrowserTab
     private void OnNavigationStarting(CoreWebView2 sender, CoreWebView2NavigationStartingEventArgs e)
     {
         var uri = e.Uri;
+        _lastLoadOk = false;
         if (!Uri.TryCreate(uri, UriKind.Absolute, out var parsed) || (parsed.Scheme != "http" && parsed.Scheme != "https"))
         {
             _ownPage = _ownPageNext;
             _ownPageNext = false;
-            IsReader = _readerNext;
+            if (_readerNext)
+            {
+                _readerUris.Add(uri);
+                if (_readerUris.Count > 20) _readerUris.RemoveAt(0);
+            }
+            IsReader = _readerNext || _readerUris.Contains(uri);
             _readerNext = false;
             if (!_ownPage) _dangerUrl = null;
             // A pop-up the opener writes into keeps the opener's blocking.
@@ -362,7 +372,7 @@ public sealed class BrowserTab
             ("v", video && sw.IsOn(RemoteSwitches.VideoAds) ? Services.VideoAdsScript.Value : null),
             ("y", video && sw.IsOn(RemoteSwitches.YouTube) ? Services.YouTubeScript.Value : null),
             ("c", _shieldsUp && s.BlockCookieBanners && sw.IsOn(RemoteSwitches.CookieBanners) ? Services.CookieBannersScript.Value : null),
-            ("f", _shieldsUp && s.FingerprintProtection && sw.IsOn(RemoteSwitches.Fingerprint) ? Services.FingerprintScript.Value : null),
+            ("f", _shieldsUp && s.FingerprintProtection && sw.IsOn(RemoteSwitches.Fingerprint) ? Services.FingerprintScript(IsPrivate ? "private:" + ProfileName : "user:" + User) : null),
         ];
         var state = string.Concat(wanted.Where(w => w.Script != null).Select(w => w.Key));
         if (state == _scriptsState) return;
@@ -402,6 +412,7 @@ public sealed class BrowserTab
         {
             ShowOwn(sender, StartPage.NoHttpsHtml(http));
         }
+        _lastLoadOk = e.IsSuccess;
         if (e.IsSuccess && !IsPrivate && _pageHost != null) PageVisited?.Invoke(this);
         if (BlockedOnPage > 0)
         {

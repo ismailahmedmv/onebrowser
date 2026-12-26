@@ -30,9 +30,22 @@ public sealed class Services
     public static Lazy<string?> YouTubeScript { get; } = new(() => ReadScript("youtube.js"));
 
     public static Lazy<string?> CookieBannersScript { get; } = new(() => ReadScript("cookie-banners.js"));
-    /// <summary>fingerprint.js with a seed made fresh at each launch, so the changes differ between sessions.</summary>
-    public static Lazy<string?> FingerprintScript { get; } = new(() =>
-        ReadScript("fingerprint.js")?.Replace("__ONE_SEED__", System.Security.Cryptography.RandomNumberGenerator.GetInt32(1, int.MaxValue).ToString()));
+    private static readonly Lazy<string?> FingerprintTemplate = new(() => ReadScript("fingerprint.js"));
+    private static readonly byte[] FingerprintKey = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+
+    /// <summary>
+    /// fingerprint.js with a seed of its own for each identity (a private
+    /// tab's profile, or a sign-in name for normal tabs), made fresh at each
+    /// launch: a site can't link a normal, a private and a Tor tab by it.
+    /// </summary>
+    public static string? FingerprintScript(string identity)
+    {
+        var template = FingerprintTemplate.Value;
+        if (template == null) return null;
+        var mac = System.Security.Cryptography.HMACSHA256.HashData(FingerprintKey, System.Text.Encoding.UTF8.GetBytes(identity));
+        var seed = (BitConverter.ToInt32(mac, 0) & int.MaxValue) | 1;
+        return template.Replace("__ONE_SEED__", seed.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
     /// <summary>Mozilla Readability plus One Browser's reading page (reader.js, shared with Android).</summary>
     public static Lazy<string?> ReaderScript { get; } = new(() => ReadScript("reader.js"));
 
@@ -148,6 +161,8 @@ public sealed class Services
     /// </summary>
     private static void RunPendingClear(bool clearAll)
     {
+        // If the app didn't get to clear when it last closed, its own history goes now.
+        if (clearAll) TryDelete(Path.Combine(DataFolder, "library", "history.jsonl"));
         if (!Directory.Exists(WebDataFolder)) { TryDelete(PendingClearPath); return; }
         var pending = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         try { if (File.Exists(PendingClearPath)) pending.UnionWith(File.ReadAllLines(PendingClearPath).Where(l => l.Length > 0)); }
