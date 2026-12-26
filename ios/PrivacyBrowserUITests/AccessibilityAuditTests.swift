@@ -19,8 +19,11 @@ final class AccessibilityAuditTests: XCTestCase {
         try app.performAccessibilityAudit { issue in
             // Elements inside a web view belong to the page, not the app.
             if let element = issue.element, element.elementType == .webView { return true }
-            XCTContext.runActivity(named: "\(screen): \(issue.compactDescription)") { _ in }
-            return false
+            // Apple's own message doesn't say which element it is about.
+            var element = "something on the screen"
+            if let found = issue.element { element = "\"\(found.label)\" (type \(found.elementType.rawValue), \(found.frame))" }
+            XCTFail("\(screen): \(issue.compactDescription): \(element)")
+            return true
         }
     }
 

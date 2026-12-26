@@ -31,7 +31,7 @@ RESULT=0
 xcodebuild test -project ios/PrivacyBrowser.xcodeproj -scheme PrivacyBrowser \
   -destination "$DEST" -derivedDataPath "$DERIVED" -only-testing:PrivacyBrowserTests \
   -resultBundlePath "$DERIVED/tests.xcresult" ${SIGN[@]+"${SIGN[@]}"} -quiet || RESULT=$?
-[[ ! -d $DERIVED/tests.xcresult ]] || xcrun xcresulttool get test-results summary --path "$DERIVED/tests.xcresult" || true
+[[ ! -d $DERIVED/tests.xcresult ]] || tools/test_failures.sh "$DERIVED/tests.xcresult" || true
 [[ $RESULT == 0 ]] || exit "$RESULT"
 
 if [[ ${1:-} == archive ]]; then
