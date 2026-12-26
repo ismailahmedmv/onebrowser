@@ -33,8 +33,9 @@ expression rules, `$csp`, `$redirect`, `$removeparam`. Run with `--stats` to see
 
 ## Video ads
 
-"Block video ads" is one setting in every app that has it. It turns on two scripts
-in `tools/pagescripts/`; the blocklists do the rest.
+"Block video ads" turns on two scripts in `tools/pagescripts/`; the blocklists do
+the rest. On Android the second script has a setting of its own, "Stronger video ad
+blocking", which starts off.
 
 - `video-ads.js` runs on every site and in frames. Most players that show ads load
   Google's IMA SDK. The blocklists stop it, and some players then never start. The

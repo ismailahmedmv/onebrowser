@@ -20,11 +20,12 @@ tabs. None of these has been measured on a device.
 | Tracking links cleaned, HTTPS Only | Yes | Yes | Yes |
 | Cookie pop-ups rejected | Yes | Yes | No |
 | Fingerprint protection | Yes | Yes | No |
-| Video ads, one setting ([how](blocking.md#video-ads)) | Yes | Yes | No |
+| Video ads ([how](blocking.md#video-ads)) | Yes | Yes, two settings | Yes |
 | Phishing and malware warnings | Yes | Yes | Yes |
-| Remote switches | Yes | Yes | For phishing warnings only |
+| Remote switches | Yes | Yes | Yes |
 | Private tabs, each sealed off | Yes | Yes, with a recent WebView | Yes |
 | Private tabs lock (Face ID, fingerprint) | Yes | Yes | No |
+| Private and proxied tabs ask before opening another app | Yes | Yes | Yes |
 | Clear when leaving | Yes | Yes | Yes |
 | Tab groups with their own cookies and country | Yes | Yes, with a recent WebView | Yes |
 | Country profiles and per-site rules | Yes | Yes | Yes |
@@ -35,11 +36,13 @@ tabs. None of these has been measured on a device.
 | Reader View, Find on Page, desktop mode | Yes | Yes | No |
 | Downloads | Yes | Yes | WebView2's own |
 | Several windows, menu bar, tab sidebar | iPad and Mac | No | No |
-| Crash reports, if turned on | Yes | Yes | Yes |
+| Can be the default browser | Mac; iPhone and iPad once Apple allows it | Yes | Yes |
 
 More detail:
-- **Search:** Google is the default. The person can pick DuckDuckGo, Startpage,
+- **Search:** DuckDuckGo is the default. The person can pick Google, Startpage,
   Brave or Ecosia in Settings.
+- **Crash reports:** the app sends none. Apple, Google Play and the Microsoft
+  Store collect their own from people who share diagnostics.
 - **Country profiles** use the person's own proxy or server: SOCKS5, HTTP,
   HTTPS, SSH, and VLESS with TLS or Reality (TCP, WebSocket, HTTPUpgrade, gRPC,
   XHTTP). Accounts can be added for Webshare, NordVPN and Private Internet
@@ -49,7 +52,8 @@ More detail:
   Project's own program on Mac and Windows. The iPhone app needs Xcode 27 to
   build, because Tor.framework 409.18.1 does.
 - **Lists:** each app has a bundled copy, and the apps download newer ones from
-  onebrowser-lists once a day. See [blocking.md](blocking.md).
+  onebrowser-lists once a day. They must be signed with a key in
+  `lists/list-keys.txt`. See [blocking.md](blocking.md).
 - **Blocked count:** exact on Android and Windows. On iPhone, iPad and Mac it
   comes from a script the page can't see, so it is close, not exact.
 
@@ -62,7 +66,8 @@ how these behave:
 - iPhone and iPad: everything merged since the first test build of 13 December.
   That is cookie pop-ups, fingerprint protection, video ads, phishing
   warnings, remote switches, tab groups, per-site rules, tabs that come back,
-  the private tabs lock, Reader View, downloads, and crash reports.
+  the private tabs lock, Reader View, downloads, signed lists, asking before
+  another app opens, and being the default browser.
 - Android: the same list.
 - Mac: the whole app, with its Tor helper, windows, menus and sidebar.
 - Windows: the whole app. A build computer has started it once for 30 seconds.
@@ -74,16 +79,16 @@ how these behave:
 - All: Tor bridges, and VLESS, SSH and account profiles against real servers.
 - iPhone, iPad and Mac: the new icon (`AppIcon.icon`).
 - iPhone and Android: the accessibility tests.
-- The release tools on a Mac: `tools/release/check.sh`, the store report, and
-  the crash symbol upload.
+- The release tools on a Mac: `tools/release/check.sh` and the store report.
 
 Take a line out when someone has tried it, and say here if it failed.
 
 ## Known gaps
 
-- The apps can't download lists until onebrowser-lists is public and a complete
-  set is published. Until then they use the lists inside the app, and phishing
-  warnings have no list to work with.
+- The apps can't download lists until `lists/list-keys.txt` has the signing keys
+  and the first signed set is published (MAINTENANCE.md, "Signed lists"). Until
+  then they use the lists inside the app, and phishing warnings have no list to
+  work with.
 - Page scripts don't run in web workers. A page can read its canvas or the core
   count there and get the real answer, so fingerprint protection has a gap.
 - A page can make an empty frame and use the frame's own functions before the

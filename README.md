@@ -7,7 +7,7 @@ What is built, and what has not been tried on a real device yet, is in [docs/pla
 - **Privacy:** private tabs each sealed off, locked with Face ID or fingerprint if wanted, hidden in the app switcher; fingerprint protection; Fire button and "clear when leaving"; a "What sites see" check.
 - **Network:** country profiles through the person's own proxy or server (SOCKS5, HTTP, SSH, VLESS/Reality, Webshare, NordVPN, PIA), built-in Tor with bridges, private DNS, per-site rules, tab groups. One Browser runs no servers or VPN of its own.
 - **Everyday:** tabs that come back after a restart, bookmarks, history, downloads, Reader View, Find on Page, desktop mode.
-- **Crash reports:** off unless the person turns them on (on at first in TestFlight). Addresses and names are removed first.
+- **Crash reports:** the app sends none. Apple, Google and Microsoft collect their own from people who share diagnostics.
 
 The Windows app is smaller: it has ad and tracker blocking, pop-up blocking, link cleaning, HTTPS Only, phishing warnings, private tabs, tab groups and the whole Network part, but not the other protections or the Everyday list.
 

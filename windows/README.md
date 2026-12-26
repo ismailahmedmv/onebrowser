@@ -83,7 +83,7 @@ WebView2 updates itself with Windows, so web security fixes need no release.
 
 ## Crash reports
 
-The app sends none itself (Sentry was removed). Windows Error Reporting sends
+The app sends none itself. Windows Error Reporting sends
 real crashes and hangs to Microsoft when the PC's diagnostic data setting
 allows it, and Partner Center > Health shows them for 30 days. The Store
 upload carries the symbols (`.appxsym`, `AppxSymbolPackageEnabled`) so those

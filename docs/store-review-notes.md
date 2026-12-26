@@ -22,13 +22,22 @@ code: all scripts and code are inside the app you are reviewing. The same file
 can carry switches that turn one of the app's protections off if it breaks
 websites. A switch can't add or unlock anything.
 
-**Block video ads** is one setting, on by default.
+[Not on Google Play:] **Block video ads** is one setting, on by default.
 It works on video players on any website: when a page asks for a common video ad
 script that the filter lists block, the app answers "no ad available" so that
 the video starts. It includes rules made for YouTube's website, which take out
 the ads that YouTube lists in its page data. It changes only what this browser
 shows. It doesn't download videos, get around payments, sign-ins or copy
 protection, or change any other app. The setting can be turned off.
+
+[Google Play only:] **Video ads** have two settings. "Block video ads" is on by
+default and works on video players on any website: when a page asks for a common
+video ad script that the filter lists block, the app answers "no ad available"
+so that the video starts. "Stronger video ad blocking" is off until the person
+turns it on. It includes rules made for YouTube's website, which take out the
+ads that YouTube lists in its page data. Both change only what this browser
+shows. They don't download videos, get around payments, sign-ins or copy
+protection, or change any other app.
 
 **Phishing warnings.** The app compares the site being opened with a list stored
 on the device and shows a warning first. The address isn't sent anywhere. The
@@ -53,11 +62,15 @@ that check. [Not on Windows.]
 **Camera, microphone and location** are used only when a website asks, and only
 after the person agrees.
 
-**Crash reports** are off until the person turns on "Send crash reports" in
-Settings. [In TestFlight builds they start on.] A report has the place in our
-code, the app and system version and the device model. The app removes web
-addresses, server names, IP and e-mail addresses and account names first.
-Reports go to Sentry (sentry.io) and hold no ID of the person or the device.
+**Other apps.** When a page in a private tab, or in a tab that uses Tor or a
+proxy, wants to open another app, One Browser asks the person first.
+
+**Default browser.** The app opens web links and can be chosen as the default
+browser in the system's settings. [On iPhone and iPad only once Apple has
+granted the default browser entitlement.]
+
+**Crash reports.** The app sends none and has no crash reporting library. We see
+only what the store itself shows us.
 
 The privacy policy and the open-source licences are in Settings > About.
 
@@ -68,7 +81,11 @@ The privacy policy and the open-source licences are in Settings > About.
   Availability), Play Console (Countries / regions) and Partner Center
   (Markets). France is left out because Apple asks for a French encryption
   declaration there.
-- Say "Block video ads" the same way in the app, the store page and these notes.
+- **App Store privacy answers:** the app no longer sends crash reports, so it
+  collects no crash data. Take "Crash Data" out of the App Privacy answers,
+  and "Crash logs" out of Play's Data safety form, when this version ships.
+- Say "Block video ads" and "Stronger video ad blocking" the same way in the app,
+  the store page and these notes.
   The app's screens and the store page don't name YouTube; these notes do, so a
   reviewer isn't surprised by it.
 - YouTube says ad blockers break its terms of service. A store may ask for that part to

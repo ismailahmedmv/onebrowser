@@ -1,8 +1,6 @@
 package app.privacybrowser.network
 
 import android.content.Context
-import android.os.Handler
-import android.os.Looper
 import androidx.webkit.WebViewFeature
 import app.privacybrowser.BuildConfig
 
@@ -19,7 +17,10 @@ class AppNetwork(
     val profiles: CountryProfiles = CountryProfiles(context),
     val engine: NetworkEngine = NetworkEngine(),
     val tor: TorManager = TorManager(context),
-    private val fetchBridges: () -> String = { onecore.Onecore.builtinBridges() },
+    /** Gets the bridges by Tor's SOCKS port, or openly when that is null. */
+    private val fetchBridges: (Int?) -> String = { torPort ->
+        if (torPort == null) onecore.Onecore.builtinBridges() else onecore.Onecore.builtinBridgesThroughTor(torPort.toLong())
+    },
 ) {
     /**
      * True when each country profile gets its own WebView profile (cookies,
@@ -30,7 +31,11 @@ class AppNetwork(
     val perTabProfiles: Boolean = runCatching { WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) }.getOrDefault(false)
 
     init {
-        tor.onSocksPortChange = { apply() }
+        tor.onSocksPortChange = {
+            apply()
+            keepBridgesFresh()
+        }
+        tor.onReady = ::keepBridgesFresh
     }
 
     /** Applies the current settings. Call on the main thread. */
@@ -86,36 +91,35 @@ class AppNetwork(
         ).ifEmpty { throw NoBridges("There are no built-in bridges of this type yet. Tap Get newer bridges, or paste your own.") }
     }
 
-    /** Asks Tor's Moat service for fresh bridges. Call off the main thread. */
-    fun refreshBridges(): Boolean = runCatching {
+    /**
+     * Asks the Tor Project for fresh bridges, over Tor when its port is given.
+     * Without one the network sees the question, so only do that when the
+     * person asks for it. Call off the main thread.
+     */
+    fun refreshBridges(torPort: Int? = null): Boolean = runCatching {
         profiles.bridgesAskedAt = System.currentTimeMillis()
-        profiles.fetchedBridges = fetchBridges()
+        profiles.fetchedBridges = fetchBridges(torPort)
         profiles.fetchedBridgesVersion = BuildConfig.VERSION_CODE
         true
     }.getOrDefault(false)
 
-    /**
-     * Asks for fresh bridges if Tor uses the built-in ones and the last time
-     * was a day or more ago, and moves Tor to them ([onChange]) if they
-     * changed. Call once at launch, on the main thread.
-     */
-    fun refreshBridgesIfDue(onChange: () -> Unit = ::apply) {
-        val before = builtinBridgesInUse() ?: return
-        // A time in the future comes from a clock that was wrong then.
-        if (System.currentTimeMillis() - profiles.bridgesAskedAt in 0 until BRIDGES_INTERVAL_MS) return
-        Thread({
-            if (refreshBridges()) Handler(Looper.getMainLooper()).post {
-                val now = builtinBridgesInUse()
-                if (now != null && now != before) onChange()
-            }
-        }, "onebrowser-bridges").start()
+    /** Asks for fresh bridges if that's due and Tor is connected. Call on the main thread, as often as you like. */
+    fun keepBridgesFresh() {
+        if (tor.state is TorManager.State.Ready && tor.socksPort != 0) refreshBridgesIfDue(tor.socksPort)
     }
 
-    /** The built-in bridges Tor should be using now, or null when it uses none or the person's own. */
-    private fun builtinBridgesInUse(): Set<String>? {
+    /**
+     * Asks for fresh bridges over Tor if it uses the built-in ones and the last
+     * time was a day or more ago. Tor is connected, so it keeps the bridges it
+     * has and takes the new ones the next time it's set up.
+     */
+    fun refreshBridgesIfDue(torPort: Int) {
         val builtin = profiles.bridgeMode != BridgeMode.None && profiles.bridgeMode != BridgeMode.Custom
-        if (!profiles.torEnabled || !builtin) return null
-        return runCatching { bridgeLines().toSet() }.getOrDefault(emptySet())
+        if (!profiles.torEnabled || !builtin) return
+        // A time in the future comes from a clock that was wrong then.
+        if (System.currentTimeMillis() - profiles.bridgesAskedAt in 0 until BRIDGES_INTERVAL_MS) return
+        profiles.bridgesAskedAt = System.currentTimeMillis()
+        Thread({ refreshBridges(torPort) }, "onebrowser-bridges").start()
     }
 
     private companion object {

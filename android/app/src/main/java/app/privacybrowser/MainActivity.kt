@@ -124,6 +124,7 @@ class MainActivity : ComponentActivity(), PageHost {
     override fun onStart() {
         super.onStart()
         tabs.checkLists()
+        (application as OneBrowserApplication).network.keepBridgesFresh()
         window.decorView.postDelayed(sleepCheck, 5 * 60 * 1000L)
     }
 

@@ -1,42 +1,79 @@
-name: iOS build
+name: iPhone, iPad and Mac build
 
-# Runs only when started by hand. While the repo is private, macOS runners
-# count ten times against the free Actions minutes.
+# Builds the app and runs its tests on an iPhone simulator, an iPad simulator
+# and the Mac. Nothing here is signed with Apple keys or uploaded to Apple.
+# Runs only when started by hand (Actions tab > Run workflow). It uses GitHub's
+# standard Mac runners, which are free while the repo is public.
 on:
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  build:
+  engine:
     # Tor's Swift package (CTor) needs Xcode 27; the macOS 15 and 26 runners stop at 26.
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: netcore/go.mod
           cache-dependency-path: netcore/go.sum
       # The app links the engine, which isn't in the repo.
       - name: Network engine for iPhone, iPad and Mac
         run: tools/build_netcore.sh ios
+      # A tar file, because the Mac framework has links that a zip loses.
+      - run: tar -czf engine.tar.gz -C ios/Frameworks Onecore.xcframework
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: engine
+          path: engine.tar.gz
+          retention-days: 1
+
+  app:
+    needs: engine
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iPhone, iPad, Mac]
+    name: ${{ matrix.device }}
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Get the network engine
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name engine
+          mkdir -p ios/Frameworks
+          tar -xzf engine.tar.gz -C ios/Frameworks
+          command -v xcodegen >/dev/null || brew install xcodegen
       - name: Tor country files and built-in bridges
         run: tools/fetch_tor_assets.sh --missing
-      - name: Generate the Xcode project
-        working-directory: ios
+      - name: Tor for the Mac app
+        if: matrix.device == 'Mac'
         run: |
-          command -v xcodegen || brew install xcodegen
-          xcodegen generate
-      # The engine is built for Apple-silicon simulators only, so arm64.
-      - name: Build for the iOS Simulator
-        working-directory: ios
+          command -v gpg >/dev/null || brew install gnupg
+          tools/fetch_tor_mac.sh
+          git diff tools/tor-mac.lock
+      - name: Build and test on the Mac
+        if: matrix.device == 'Mac'
+        run: tools/build_mac.sh
+      - name: Build and test on the ${{ matrix.device }} simulator
+        if: matrix.device != 'Mac'
+        run: tools/test_ios.sh "${{ matrix.device }}"
+      # The App Store build is for real devices, so check that one compiles too.
+      - name: Release build for real iPhones and iPads (not signed)
+        if: matrix.device == 'iPhone' && !cancelled()
         run: |
-          xcodebuild -version
-          xcodebuild build \
-            -project PrivacyBrowser.xcodeproj \
-            -scheme PrivacyBrowser \
-            -destination 'generic/platform=iOS Simulator' \
-            ARCHS=arm64 \
-            CODE_SIGNING_ALLOWED=NO
+          xcodebuild build -project ios/PrivacyBrowser.xcodeproj -scheme PrivacyBrowser \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/device" CODE_SIGNING_ALLOWED=NO -quiet

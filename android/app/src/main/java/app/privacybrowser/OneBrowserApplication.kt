@@ -22,6 +22,5 @@ class OneBrowserApplication : Application() {
         blocker.load(this)
         network = AppNetwork(this)
         network.apply()
-        network.refreshBridgesIfDue()
     }
 }
