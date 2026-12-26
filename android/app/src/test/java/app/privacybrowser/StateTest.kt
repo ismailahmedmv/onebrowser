@@ -155,11 +155,10 @@ class BlockerTest {
         .filter { it.startsWith("D\t") || it.startsWith("T\t") }.map { it.substring(2) }
 
     private fun download(filters: String?, cosmetic: String?) {
-        val folder = File(context.filesDir, "lists")
-        folder.deleteRecursively()
+        File(context.filesDir, "signed-lists").deleteRecursively()
         val files = listOfNotNull(filters?.let { ListStore.FILTERS to it }, cosmetic?.let { ListStore.COSMETIC to it }).toMap()
         val source = File(context.cacheDir, "source").apply { mkdirs() }
-        ListStore(folder).install(files.mapValues { (_, text) -> sha(source, text) }) { name ->
+        ListStore.of(context).install(files.mapValues { (_, text) -> sha(source, text) }) { name ->
             File(source, "file").apply { writeText(files.getValue(name)) }
         }
     }
