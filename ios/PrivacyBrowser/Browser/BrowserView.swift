@@ -46,6 +46,21 @@ struct BrowserView: View {
         .alert("Reader View isn't available for this page", isPresented: $noArticle) {
             Button("OK", role: .cancel) {}
         }
+        .alert("Open another app?", isPresented: Binding(
+            get: { appLink != nil },
+            set: { if !$0 { store.selected?.dismissAppLink() } }
+        ), presenting: appLink) { link in
+            Button("Open App") { store.selected?.openAppLink(link) }
+            Button("Don't Open", role: .cancel) {}
+        } message: { link in
+            Text("\(link.site) wants to open another app. That app may use your normal connection, so it could show your real address. If you don't open it, this tab won't ask again until you reload the page.")
+        }
+    }
+
+    /// The app link to ask about, but not over locked private tabs: the question names the site.
+    private var appLink: BrowserTab.AppLink? {
+        guard let tab = store.selected, !(tab.isPrivate && store.privateLocked) else { return nil }
+        return tab.appLink
     }
 
     private var actions: BrowserActions {

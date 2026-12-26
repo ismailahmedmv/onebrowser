@@ -556,6 +556,66 @@ final class TabStoreTests: XCTestCase {
         XCTAssertNil(tab.loadError)
     }
 
+    // MARK: Links to other apps
+
+    func testTabsThatHideTheAddressAskBeforeOpeningApps() {
+        let store = makeStore()
+        let uk = BrowsingProfile(name: "UK", kind: .socks5, host: "uk.example", port: 1080)
+        store.network.profiles.add([uk])
+        store.network.profiles.torEnabled = true
+        let tab = store.tabs[0]
+        XCTAssertFalse(tab.asksBeforeApps("www.bbc.co.uk"))
+        XCTAssertTrue(store.newTab(isPrivate: true).asksBeforeApps("example.com"))
+        XCTAssertTrue(store.newTab(profileID: uk.id).asksBeforeApps("example.com"))
+        XCTAssertTrue(store.newTab(profileID: "tor").asksBeforeApps("example.com"))
+
+        store.network.profiles.setRule(site: "bbc.co.uk", profileID: uk.id)
+        XCTAssertTrue(tab.asksBeforeApps("www.bbc.co.uk"))
+        XCTAssertFalse(tab.asksBeforeApps("example.com"))
+        tab.restore(from: SavedTab(url: URL(string: "https://www.bbc.co.uk/")!, title: "", profileID: "direct", groupID: nil, state: nil))
+        XCTAssertTrue(tab.asksBeforeApps("example.com"), "the page itself goes through the server")
+    }
+
+    func testAPageCantKeepAskingToOpenApps() {
+        let store = makeStore()
+        let tab = store.newTab(isPrivate: true)
+        // No app opens this one, so the test stays in front.
+        let link = URL(string: "no-such-app:one")!
+        func ask(_ tab: BrowserTab) { tab.askToOpen(link, from: "www.Shop.example") }
+
+        ask(tab)
+        XCTAssertEqual(tab.appLink?.site, "shop.example")
+        tab.askToOpen(URL(string: "no-such-app:two")!, from: "shop.example")
+        XCTAssertEqual(tab.appLink?.url, link, "one question at a time")
+
+        tab.dismissAppLink()
+        ask(tab)
+        XCTAssertNil(tab.appLink, "the answer was no")
+        let popup = store.newPopupTab(configuration: tab.webView.configuration, opener: tab, tappedLink: false)
+        ask(popup)
+        XCTAssertNil(popup.appLink, "nor through a pop-up")
+        store.close(popup)
+
+        tab.reload()
+        ask(tab)
+        XCTAssertNotNil(tab.appLink)
+        tab.openAppLink(tab.appLink!)
+        XCTAssertNil(tab.appLink)
+        ask(tab)
+        XCTAssertNotNil(tab.appLink, "the answer was yes")
+    }
+
+    func testAPageOutOfSightDoesntAskToOpenApps() {
+        let store = makeStore()
+        let tab = store.newTab(isPrivate: true)
+        store.newTab()
+        tab.askToOpen(URL(string: "no-such-app:one")!, from: nil)
+        XCTAssertNil(tab.appLink)
+        store.select(tab)
+        tab.askToOpen(URL(string: "no-such-app:one")!, from: nil)
+        XCTAssertEqual(tab.appLink?.site, "This page")
+    }
+
     // MARK: Saved servers that can't be read
 
     func testNothingLoadsAndNothingIsSavedOverServersThatCantBeRead() throws {
