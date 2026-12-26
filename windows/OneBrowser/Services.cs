@@ -93,7 +93,7 @@ public sealed class Services
             var port = await Network.PortForAsync(OneBrowser.Core.Network.EngineUsers.App);
             using var handler = new HttpClientHandler { Proxy = new System.Net.WebProxy($"http://127.0.0.1:{port}"), UseProxy = true };
             using var http = new HttpClient(handler) { Timeout = TimeSpan.FromMinutes(2) };
-            var updater = new ListUpdater(UpdatedListsFolder, http, switches: Switches);
+            var updater = new ListUpdater(UpdatedListsFolder, http, switches: Switches, keys: ListUpdater.LoadKeys(Path.Combine(AppFolder, ListUpdater.KeysFile)));
             if (await updater.UpdateIfDueAsync())
             {
                 // Parsing takes a moment: never on the window's thread.

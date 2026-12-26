@@ -72,16 +72,16 @@ public sealed class PhishingTests
     public async Task UpdaterFetchesThePhishingListAndSwitches()
     {
         var phishing = ListFile("bad.example");
-        var manifest = "{\"format\":1,\"switches\":{\"phishingWarnings\":false,\"youtube\":true}," +
+        var manifest = "{\"built\":\"2027-01-01T00:00:00Z\",\"format\":1,\"switches\":{\"phishingWarnings\":false,\"youtube\":true}," +
             "\"files\":{\"common/phishing.bin\":{\"sha256\":\"" + ListUpdater.Sha256(phishing) + "\"}}}";
         var server = new FakeServer(new()
         {
-            ["v1/manifest.json"] = Encoding.UTF8.GetBytes(manifest),
+            ["v1/manifest.signed"] = TestSigner.Signed(manifest),
             ["v1/common/phishing.bin"] = phishing,
         });
         var folder = Directory.CreateTempSubdirectory().FullName;
         var switches = new RemoteSwitches(Path.Combine(folder, "switches.json"));
-        var updater = new ListUpdater(folder, new HttpClient(server), "https://lists.example/v1/", switches);
+        var updater = new ListUpdater(folder, new HttpClient(server), "https://lists.example/v1/", switches, TestSigner.Keys);
         Assert.IsTrue(await updater.UpdateIfDueAsync());
         Assert.IsTrue(PhishingList.Load(folder).Contains("www.bad.example"));
         Assert.IsFalse(switches.IsOn(RemoteSwitches.PhishingWarnings));
@@ -127,16 +127,16 @@ public sealed class ListSetTests
         File.WriteAllText(Path.Combine(folder, "filters.txt"), "old filters");
         File.WriteAllText(Path.Combine(folder, "cosmetic.txt"), "old cosmetic");
         var filters = Encoding.UTF8.GetBytes("new filters");
-        var manifest = "{\"format\":1,\"files\":{" +
+        var manifest = "{\"built\":\"2027-01-01T00:00:00Z\",\"format\":1,\"files\":{" +
             "\"android/filters.txt\":{\"sha256\":\"" + ListUpdater.Sha256(filters) + "\"}," +
             "\"android/cosmetic.txt\":{\"sha256\":\"" + new string('0', 64) + "\"}}}";
         var server = new Server(new()
         {
-            ["v1/manifest.json"] = Encoding.UTF8.GetBytes(manifest),
+            ["v1/manifest.signed"] = TestSigner.Signed(manifest),
             ["v1/android/filters.txt"] = filters,
             ["v1/android/cosmetic.txt"] = Encoding.UTF8.GetBytes("damaged"),
         });
-        var updater = new ListUpdater(folder, new HttpClient(server), "https://lists.example/v1/");
+        var updater = new ListUpdater(folder, new HttpClient(server), "https://lists.example/v1/", keys: TestSigner.Keys);
         Assert.IsFalse(await updater.UpdateIfDueAsync());
         Assert.AreEqual("old filters", File.ReadAllText(Path.Combine(folder, "filters.txt")));
         Assert.AreEqual("old cosmetic", File.ReadAllText(Path.Combine(folder, "cosmetic.txt")));
