@@ -1,4 +1,5 @@
-// One Browser: the "Block video ads" rules made for YouTube. YouTube sends its
+// One Browser: the video ad rules made for YouTube. They are part of "Block video
+// ads"; on Android they have a setting of their own, off at first. YouTube sends its
 // ads inside its own video data and from its own servers, so the general rules
 // (video-ads.js and the blocklists) can't remove them; this script does, before
 // YouTube's player sees them. Runs on youtube.com and YouTube's embedded player

@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Sourced by the Android build scripts: finds the SDK and its newest NDK.
 if [[ -z ${ANDROID_HOME:-} ]]; then export ANDROID_HOME="$HOME/Library/Android/sdk"; fi
 if [[ -z ${ANDROID_NDK_HOME:-} ]]; then

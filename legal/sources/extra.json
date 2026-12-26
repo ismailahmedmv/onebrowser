@@ -156,45 +156,6 @@
     "text": "apache-2.0.txt"
   },
   {
-    "name": "Sentry SDK for Apple platforms (crash reports, only if turned on)",
-    "versionFrom": [
-      "ios/project.yml",
-      "getsentry/sentry-cocoa\\s+(?:from|exactVersion): \\\"([\\d.]+)\\\""
-    ],
-    "license": "MIT",
-    "url": "https://github.com/getsentry/sentry-cocoa",
-    "platforms": [
-      "ios"
-    ],
-    "text": "sentry-cocoa.txt"
-  },
-  {
-    "name": "Sentry SDK for Android (crash reports, only if turned on)",
-    "versionFrom": [
-      "android/app/build.gradle.kts",
-      "io\\.sentry:sentry-android-core:([\\d.]+)"
-    ],
-    "license": "MIT",
-    "url": "https://github.com/getsentry/sentry-java",
-    "platforms": [
-      "android"
-    ],
-    "text": "sentry-java.txt"
-  },
-  {
-    "name": "Sentry SDK for .NET (crash reports, only if turned on)",
-    "versionFrom": [
-      "windows/OneBrowser/OneBrowser.csproj",
-      "Include=\\\"Sentry\\\" Version=\\\"([\\d.]+)\\\""
-    ],
-    "license": "MIT",
-    "url": "https://github.com/getsentry/sentry-dotnet",
-    "platforms": [
-      "windows"
-    ],
-    "text": "sentry-dotnet.txt"
-  },
-  {
     "name": ".NET runtime",
     "license": "MIT",
     "url": "https://github.com/dotnet/runtime",

@@ -8,37 +8,63 @@ from one command, `tools/build.sh`.
 
 | What | How | Where to look if it stops |
 | --- | --- | --- |
-| Ad, tracker and phishing lists, remote switches | The apps read the small manifest in the repo [onebrowser-lists](https://github.com/ismailahmedmv/onebrowser-lists) once a day and download only what changed. The repo must be public, or the apps get "not found". | `python3 tools/check_lists.py --live` in onebrowser-lists says whether phones get a complete set. |
-| Tor bridges | iPhone, iPad and Mac ask the Tor Project for fresh bridges at launch when Tor and bridges are on. Android and Windows ask when the person presses the button for newer bridges. | Nothing to do. |
-| Tests | Run by hand on the Mac: `tools/build.sh test`. | The command's output. |
+| Ad, tracker and phishing lists, remote switches | GitHub rebuilds, signs and publishes them every Monday in [onebrowser-lists](https://github.com/ismailahmedmv/onebrowser-lists). The apps read one small signed file there once a day and download only what changed. The repo must be public, or the apps get "not found". | If a weekly run fails, GitHub opens an issue there and e-mails you. `python3 tools/check_lists.py --live` in onebrowser-lists says whether phones get a complete set. |
+| Tor bridges | iPhone, iPad, Mac and Android ask the Tor Project for fresh bridges about once a day when Tor and bridges are on. Windows asks when the person presses the button for newer bridges. | Nothing to do. |
+| Tests | Started by hand: the workflows below, or `tools/build.sh test` on the Mac. | The run's page on GitHub, or the command's output. |
 | Library updates | Dependabot opens grouped update PRs once a month (`.github/dependabot.yml`); free, no Actions minutes. | The repo's Pull requests and Security tabs. |
 
 No paid services, API keys or certificates that expire are used, apart from
 the Apple and Google developer accounts themselves.
 
-## GitHub Actions: off on purpose
+## GitHub Actions
 
-To keep GitHub billing at zero, nothing runs on GitHub by itself. Every
-workflow is manual (`workflow_dispatch`) and switched off in the repo's
-Actions settings: `Checks` and the Windows build here, and `Rebuild lists` in
-onebrowser-lists. `ios.yml` and `android.yml` are manual builds too. To use
-one, switch it on (Actions tab > the workflow > Enable workflow) and press
-Run workflow. Nothing is lost by leaving them off: the Mac does the same work.
+GitHub's standard machines are free and unlimited for public repos, and only
+those are used. Never pick a "larger runner" (labels such as `-xlarge` or
+`-large`): those always cost money. If this repo ever goes private again, its
+runs count against the account's free minutes.
 
-## Once a month or so (a few minutes)
+In this repo every workflow starts by hand (Actions tab > the workflow > Run
+workflow):
 
-Refresh the blocklists: in a checkout of onebrowser-lists next to this repo's
-checkout on the Mac, run `tools/publish_lists.sh`. It rebuilds the lists from
-EasyList, EasyPrivacy and the phishing list, checks that the set is complete,
-and pushes it; phones pick it up within a day. `--build-only` does everything
-but the push. It needs Node with Playwright (`npm install -g playwright && playwright
-install chromium`).
+- **iPhone, iPad and Mac build:** builds the app, and runs its tests on an
+  iPhone simulator, an iPad simulator and the Mac.
+- **Android build:** the app, unit tests, Android Lint, and UI tests on an emulator.
+- **Windows build:** the app and its tests, and starts the zip and the Store package.
+- **Checks:** the network engine, its libraries' known security problems, the
+  licence list and the page scripts.
+
+They sign nothing with the store keys and upload nothing to a store. What they
+print and the builds they keep can be read by anyone.
+
+In onebrowser-lists, **Rebuild lists** runs by itself every Monday.
+
+## Signed lists
+
+The apps accept lists only if they are signed with a key they know. The public
+halves are in `lists/list-keys.txt`, the same file here and in onebrowser-lists.
+While that file has no keys, the apps download nothing and use the lists
+that came with them. Setting up, once:
+
+1. In a checkout of onebrowser-lists on the Mac, run `tools/make_keys.sh`. It makes a
+   main key and a spare, and says where each one goes.
+2. Put the two public lines in `lists/list-keys.txt` in both repos.
+3. Add the main private key as the secret `LISTS_SIGNING_KEY` in onebrowser-lists
+   (Settings > Secrets and variables > Actions). Keep the spare offline, in a
+   password manager for example. Never put either in a repo.
+4. In onebrowser-lists: Actions > Rebuild lists > Enable workflow, then Run workflow.
+
+The keys don't expire. If the main key is lost or gets out, put the spare in
+the secret, make a new pair, and ship its public half with the next version.
+
+## Once a month or so (a few minutes, optional)
+
+Look at Dependabot's update PRs (if any): start the build workflows on the
+PR's branch and merge the ones that pass.
+
 The list builder is edited only here (`tools/build_blocklists.py` and
 `tools/blocklists/`). After a change, run `python3 tools/sync_from_app.py` in
-onebrowser-lists and commit; the build there stops when the two differ.
-Look at Dependabot's update PRs (if any), run `tools/release/check.sh
---no-device` on the PR's branch and merge the ones that pass.
-Skipping it for a while is fine: the apps keep the last lists they have.
+onebrowser-lists, commit and push; the next Monday uses it. To publish at once,
+start Rebuild lists by hand, or run `tools/publish_lists.sh` on the Mac.
 
 ## Once a year (about an hour)
 
@@ -79,28 +105,28 @@ same small job:
    `ONEBROWSER_KS_PASS=... tools/build.sh android` (upload the `.aab` in Play
    Console). Submit both for review.
 
-## Crash reports (Sentry)
+## Crash reports
 
-Crash reports go to Sentry (free Developer plan, org `delevance`, US region;
-projects `onebrowser-apple`, `onebrowser-android`, `onebrowser-windows`) only when a user
-turns on Settings > Send Crash Reports. It starts on in TestFlight builds and
-off everywhere else. Each app removes URLs, host names, IP addresses, emails
-and account names before sending (`CrashScrubber` in each app, same tests).
+The apps send none and have no crash reporting library. The stores collect
+their own, free, from people who share diagnostics:
 
-- **Setup, once (done for Apple and Android):** the DSN goes in `ios/PrivacyBrowser/Settings/CrashReporting.swift`,
-  `android/gradle.properties` (`sentryDsn`, `sentryOrg`) and
-  `windows/OneBrowser/CrashReporting.cs`. An empty DSN leaves crash
-  reporting out of the app. The upload token (Sentry > Settings > Auth Tokens,
-  org token) goes in `~/.sentry/onebrowser.token` on the Mac, never in the repo.
-- **In Sentry project settings:** keep "Prevent Storing of IP Addresses" and
-  "Data Scrubber" on, and data retention at the plan default.
-- **Symbols:** `tools/build.sh ios` and `android` upload them when the token
-  and `sentry-cli` (`brew install getsentry/tools/sentry-cli`) are there. For
-  the Mac app: `tools/upload_ios_symbols.sh build/OneBrowser-Mac.xcarchive`.
-- **Reading them:** the Sentry connector in Claude lists and explains new
-  crashes. Yearly: update the Sentry versions with the other libraries
-  (`ios/project.yml`, `android/app/build.gradle.kts`, `android/build.gradle.kts`,
-  `windows/OneBrowser/OneBrowser.csproj`).
+- **iPhone, iPad and Mac:** Xcode > Window > Organizer > Crashes. TestFlight
+  testers always share.
+- **Android:** Play Console > Android vitals > Crashes and ANRs, for installs
+  from Google Play. `CrashScrubber` takes addresses and names out of the error
+  messages first. The bundle carries the code map and the engine's function
+  names, so nothing has to be uploaded by hand.
+- **Windows:** Partner Center > Health, for the Store version, for 30 days. The
+  zip version reports nothing.
+
+## Default browser
+
+- **iPhone and iPad:** Apple has to allow it first. The Account Holder asks for the
+  entitlement `com.apple.developer.web-browser` for `app.onebrowser` at
+  https://developer.apple.com/contact/request/default-browser-entitlement/. Once granted,
+  make the change described in `ios/project.yml` (look for DEFAULT_BROWSER).
+- **Mac, Android and Windows:** nothing to do. Settings > Default browser opens
+  the system's page.
 
 ## Every major release
 
@@ -168,9 +194,11 @@ Mac (never in the repo).
 
 If a page script starts breaking sites (a video player or cookie pop-up
 change, say) or the phishing list has a bad entry, turn that feature off for everyone
-without a release. In a checkout of onebrowser-lists on the Mac:
+without a release. On GitHub: edit `switches.json` in onebrowser-lists, commit it
+to `main`, and start Rebuild lists by hand. Or in a checkout of it on the Mac:
 
     python3 tools/switch.py videoAds off
+    git commit -am "Turn videoAds off" && git push
     tools/publish_lists.sh --switches-only
 
 Phones pick it up within a day, at the next list check. Switches:
@@ -186,8 +214,8 @@ identifier (that's why this isn't Firebase Remote Config).
 - **A site breaks because of blocking:** the person can turn Shields off for
   that site. If many people hit it, add an exception line to
   `tools/blocklists/extra-rules.txt` in this repo (make the file if it isn't
-  there), then in onebrowser-lists run `python3 tools/sync_from_app.py`, commit,
-  and `tools/publish_lists.sh`.
+  there), then in onebrowser-lists run `python3 tools/sync_from_app.py`, commit
+  and push, and start Rebuild lists by hand.
 - **Video ads come back on YouTube:** YouTube changes its pages a few times a
   year. Find the new names in YouTube's own pages and update the keys and boxes
   in `tools/pagescripts/youtube.js`. Don't copy uBlock Origin's rules: they are
@@ -199,15 +227,14 @@ identifier (that's why this isn't Firebase Remote Config).
   public names; add the missing one, not Google's code. Then as above.
 - **A good site gets the phishing warning:** if many people share its address
   (a blog host, a link shortener), add it to `tools/shared-hosts.txt` in
-  onebrowser-lists, then run `tools/publish_lists.sh --keep-phishing`.
+  onebrowser-lists, commit and push, and start Rebuild lists by hand.
 - **A cookie pop-up isn't rejected:** add its "reject" button to the list
   at the top of `tools/pagescripts/cookie-banners.js`, then the same steps.
 - **A feature breaks sites for everyone:** turn it off with a remote switch
   (above), then fix it in the next version.
-- **`tools/publish_lists.sh` fails:** one of the list sources has moved or
-  is down. The error names it; nothing is pushed, and phones keep the last
-  good lists. If it's only the phishing list, add `--keep-phishing`. Otherwise
-  fix the URL: `tools/build_blocklists.py` here (then `sync_from_app.py`
+- **Rebuild lists or `tools/publish_lists.sh` fails:** one of the list sources
+  has moved or is down. The error names it, and phones keep the last good
+  lists. It often works again a week later. Otherwise fix the URL: `tools/build_blocklists.py` here (then `sync_from_app.py`
   there), or `tools/build_phishing.py` in onebrowser-lists.
 - **"LISTS NOT OK":** a file is missing, cut off or doesn't match the manifest.
   The message names it. Phones skip such a set and keep the lists they have.
@@ -219,7 +246,9 @@ identifier (that's why this isn't Firebase Remote Config).
 - Apple: the developer team in `ios/project.yml`, signed in to Xcode on the Mac. Signing is automatic.
 - App Store Connect and Play read-only keys for the store report:
   `~/.store-keys/` on the Mac (see "Store report keys").
-- No other secrets. The (manual) GitHub Actions use the built-in token, which never expires.
+- List signing keys: the main one is the Actions secret `LISTS_SIGNING_KEY` in
+  onebrowser-lists, the spare is offline (see "Signed lists").
+- No other secrets. GitHub Actions use the built-in token, which never expires.
 
 ## Mac app (Mac Catalyst)
 
@@ -234,6 +263,8 @@ deletes its build folder afterwards.
 **What's Mac-specific, and where:**
 - `ios/project.yml`: `SUPPORTS_MACCATALYST`, device family 6 (Mac interface),
   `ARCHS[sdk=macosx*] = arm64`, Mac entitlements, `TOR` flag for iOS only.
+- `ios/PrivacyBrowser/Mac/Info.plist`: the Mac's own copy of `Info.plist`, which
+  also opens HTML files.
 - `ios/PrivacyBrowser/Mac/OneBrowser-Mac.entitlements`: the App Sandbox
   (required by the Mac App Store), network client and server (the engine
   listens on 127.0.0.1), ~/Downloads, uploads, camera, mic, location.
