@@ -60,10 +60,7 @@ jobs:
         run: tools/fetch_tor_assets.sh --missing
       - name: Tor for the Mac app
         if: matrix.device == 'Mac'
-        run: |
-          command -v gpg >/dev/null || brew install gnupg
-          tools/fetch_tor_mac.sh
-          git diff tools/tor-mac.lock
+        run: tools/fetch_tor_mac.sh
       - name: Build and test on the Mac
         if: matrix.device == 'Mac'
         run: tools/build_mac.sh

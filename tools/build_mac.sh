@@ -21,7 +21,11 @@ DEST='platform=macOS,variant=Mac Catalyst,arch=arm64'
 
 # GitHub's Macs have no Apple account, so there the app is signed for that Mac only.
 SIGN=()
-[[ -z ${GITHUB_ACTIONS:-} ]] || SIGN=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=)
+if [[ -n ${GITHUB_ACTIONS:-} ]]; then
+  SIGN=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=)
+  # Such an app gets no keychain. xcodebuild hands this to the tests as NO_KEYCHAIN.
+  export TEST_RUNNER_NO_KEYCHAIN=1
+fi
 
 RESULT=0
 xcodebuild test -project ios/PrivacyBrowser.xcodeproj -scheme PrivacyBrowser \

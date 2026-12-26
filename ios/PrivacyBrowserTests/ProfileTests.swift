@@ -54,7 +54,8 @@ final class ProfileStoreTests: XCTestCase {
         XCTAssertFalse(BridgeMode.custom.isBuiltin)
     }
 
-    func testProfilesAreKeptInTheKeychain() {
+    func testProfilesAreKeptInTheKeychain() throws {
+        try needsKeychain()
         let defaults = freshDefaults()
         let store = ProfileStore(defaults: defaults, keychain: keychain)
         var uk = BrowsingProfile(name: "UK", country: "GB", kind: .socks5, host: "uk.example", port: 1080, username: "me", password: "secret")

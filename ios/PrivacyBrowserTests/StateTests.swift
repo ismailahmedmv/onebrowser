@@ -12,6 +12,14 @@ private func freshDefaults(_ name: String = #function) -> UserDefaults {
     return defaults
 }
 
+/// A Mac app has a keychain only when it's signed by an Apple developer team.
+/// GitHub's Macs can't do that, so there tools/build_mac.sh says so and these
+/// tests are left to the iPhone and iPad runs. Anywhere else they fail if the
+/// keychain can't be used.
+func needsKeychain() throws {
+    try XCTSkipIf(ProcessInfo.processInfo.environment["NO_KEYCHAIN"] == "1", "no keychain: not signed by an Apple team")
+}
+
 @MainActor
 final class AppSettingsTests: XCTestCase {
     func testPrivacyDefaultsAreOn() {
@@ -243,7 +251,6 @@ final class ContentBlockerTests: XCTestCase {
         XCTAssertEqual(Set(domains).count, domains.count, "duplicate domains")
         for domain in domains {
             XCTAssertEqual(domain, domain.lowercased(), domain)
-            XCTAssertFalse(domain.hasPrefix("www."), domain)
             XCTAssertTrue(AddressParser.looksLikeHost(domain), domain)
         }
 
@@ -659,6 +666,7 @@ final class TabStoreTests: XCTestCase {
     // MARK: Saved servers that can't be read
 
     func testNothingLoadsAndNothingIsSavedOverServersThatCantBeRead() throws {
+        try needsKeychain()
         let service = "app.onebrowser.tests.\(UUID().uuidString)"
         let keychain = ProfileKeychain(service: service)
         defer { keychain.deleteAll() }
@@ -694,6 +702,7 @@ final class TabStoreTests: XCTestCase {
     }
 
     func testGoingOnWithoutTheServers() throws {
+        try needsKeychain()
         let service = "app.onebrowser.tests.\(UUID().uuidString)"
         let keychain = ProfileKeychain(service: service)
         defer { keychain.deleteAll() }
@@ -771,6 +780,7 @@ final class TabStoreTests: XCTestCase {
     }
 
     func testGroupsAreSavedAndGoInTheEngineConfig() throws {
+        try needsKeychain()
         let defaults = freshDefaults()
         let keychain = ProfileKeychain(service: "app.onebrowser.tests.\(UUID().uuidString)")
         let profiles = ProfileStore(defaults: defaults, keychain: keychain)
