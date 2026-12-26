@@ -257,3 +257,65 @@ func TestFrontCapsRequestHeads(t *testing.T) {
 		t.Fatal("the front kept reading a header past the limit")
 	}
 }
+
+func TestLockedFrontNeedsThePassword(t *testing.T) {
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Proxy-Authorization") != "" {
+			t.Error("a sign-in reached the site")
+		}
+		fmt.Fprint(w, "hello")
+	}))
+	defer site.Close()
+
+	c := startHost(t)
+	if _, errMsg := c.call("start", map[string]any{"config": config()}); errMsg != "" {
+		t.Fatal(errMsg)
+	}
+	res, errMsg := c.call("listenAs", map[string]any{"user": "app", "password": "s3cret", "realm": "One Browser 1a2b"})
+	if errMsg != "" {
+		t.Fatal(errMsg)
+	}
+	var front struct{ Port int }
+	json.Unmarshal(res, &front)
+
+	get := func(user *url.Userinfo) *http.Response {
+		t.Helper()
+		proxyURL, _ := url.Parse(fmt.Sprintf("http://127.0.0.1:%d", front.Port))
+		proxyURL.User = user
+		cl := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxyURL)}, Timeout: 10 * time.Second}
+		resp, err := cl.Get(site.URL + "/")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+	for _, user := range []*url.Userinfo{nil, url.UserPassword("onebrowser", "wrong")} {
+		resp := get(user)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusProxyAuthRequired {
+			t.Fatalf("without the password got %d", resp.StatusCode)
+		}
+		if got := resp.Header.Get("Proxy-Authenticate"); got != `Basic realm="One Browser 1a2b"` {
+			t.Fatalf("challenge %q", got)
+		}
+	}
+	resp := get(url.UserPassword("onebrowser", "s3cret"))
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if string(body) != "hello" {
+		t.Fatalf("with the password got %d %q", resp.StatusCode, body)
+	}
+
+	// CONNECT (HTTPS) is refused the same way.
+	conn, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", front.Port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	siteHost := strings.TrimPrefix(site.URL, "http://")
+	fmt.Fprintf(conn, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", siteHost, siteHost)
+	r, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil || r.StatusCode != http.StatusProxyAuthRequired {
+		t.Fatalf("CONNECT without the password: %v %v", r, err)
+	}
+}

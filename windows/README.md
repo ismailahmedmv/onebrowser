@@ -49,6 +49,9 @@ The Mac can't build it.
   phishing list and remote switches. The manifest must be signed by a key in
   `lists/list-keys.txt` (copied into the app at build time) and be at least as
   new as the last one used; with no keys there, nothing is downloaded.
+- Local ports: each asks for a password made fresh at every launch (realm
+  "One Browser <random>"), so other programs on the PC can't use them; tabs
+  answer the challenge in `BasicAuthenticationRequested`.
 - Page scripts: `tools/pagescripts/video-ads.js` (every site) and `youtube.js`
   (youtube.com only) for "Block video ads", copied in by the build script.
 
