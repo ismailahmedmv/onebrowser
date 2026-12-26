@@ -181,6 +181,23 @@ public sealed class BrowserTab
         }
     }
 
+    /// <summary>
+    /// A private tab's profile (cookies, cache, site data) is deleted from
+    /// disk now, not just at the next start. WebView2 finishes the job when
+    /// the browser process exits, and keeps trying at later starts if a file
+    /// is held open.
+    /// </summary>
+    public void DeletePrivateData()
+    {
+        if (!IsPrivate || _core == null) return;
+        try { _core.Profile.Delete(); }
+        catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            // The start-up sweep removes it instead.
+            _services.LogError(e);
+        }
+    }
+
     public void Close()
     {
         try { View.Close(); }
