@@ -159,6 +159,9 @@ public sealed partial class MainWindow : Window
         var index = Tabs.TabItems.IndexOf(item);
         Tabs.TabItems.Remove(item);
         PageHost.Children.Remove(tab.View);
+        // A pop-up shares its opener's private profile: delete it with the last tab using it.
+        if (tab.IsPrivate && !_tabs.Values.Any(t => t.IsPrivate && t.User == tab.User && t.ProfileName == tab.ProfileName))
+            tab.DeletePrivateData();
         tab.Close();
         if (Tabs.TabItems.Count == 0)
         {
@@ -461,7 +464,11 @@ public sealed partial class MainWindow : Window
             _services.Settings.Save();
             SaveSessionNow();
             if (_services.Settings.ClearOnExit) await _services.Web.ClearAllAsync(NormalProfiles());
-            foreach (var tab in _tabs.Values) tab.Close();
+            foreach (var tab in _tabs.Values)
+            {
+                tab.DeletePrivateData();
+                tab.Close();
+            }
             await _services.Network.CloseAsync();
         }
         catch (Exception e)
