@@ -16,13 +16,21 @@ private func freshDefaults(_ name: String = #function) -> UserDefaults {
 final class AppSettingsTests: XCTestCase {
     func testPrivacyDefaultsAreOn() {
         let settings = AppSettings(defaults: freshDefaults())
-        XCTAssertEqual(settings.searchEngine, .google)
         XCTAssertTrue(settings.blockTrackers)
         XCTAssertTrue(settings.blockPopups)
         XCTAssertTrue(settings.cleanTrackingLinks)
         XCTAssertTrue(settings.httpsOnly)
         XCTAssertEqual(settings.shieldsDownSites, [])
         XCTAssertEqual(settings.totalBlocked, 0)
+    }
+
+    func testDuckDuckGoUntilSomeoneChooses() {
+        let defaults = freshDefaults()
+        XCTAssertEqual(AppSettings(defaults: defaults).searchEngine, .duckDuckGo)
+        XCTAssertNil(defaults.string(forKey: "searchEngine"), "the default isn't saved as a choice")
+        // Someone who picked Google in an earlier version.
+        defaults.set("google", forKey: "searchEngine")
+        XCTAssertEqual(AppSettings(defaults: defaults).searchEngine, .google)
     }
 
     func testTheOldCrashReportChoiceIsRemoved() {

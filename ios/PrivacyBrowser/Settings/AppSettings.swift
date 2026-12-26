@@ -133,7 +133,8 @@ final class AppSettings {
             Key.oldBlockYouTubeAds: true,
             Key.warnDangerousSites: true,
         ])
-        searchEngine = SearchEngine(rawValue: defaults.string(forKey: Key.searchEngine) ?? "") ?? .google
+        // Only a choice the person made is saved, so everyone else gets the default.
+        searchEngine = SearchEngine(rawValue: defaults.string(forKey: Key.searchEngine) ?? "") ?? .duckDuckGo
         blockTrackers = defaults.bool(forKey: Key.blockTrackers)
         blockPopups = defaults.bool(forKey: Key.blockPopups)
         cleanTrackingLinks = defaults.bool(forKey: Key.cleanTrackingLinks)
