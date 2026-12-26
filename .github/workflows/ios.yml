@@ -24,8 +24,8 @@ concurrency:
 
 jobs:
   engine:
-    # Tor's Swift package (CTor) needs Xcode 27; the macOS 15 and 26 runners stop at 26.
-    runs-on: xcode-27
+    # Any Xcode will do for this part, and these Macs are easier to get.
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -51,6 +51,9 @@ jobs:
       matrix:
         device: ${{ fromJSON(inputs.device == 'all' && '["iPhone", "iPad", "Mac"]' || format('["{0}"]', inputs.device)) }}
     name: ${{ matrix.device }}
+    # Tor's Swift package (CTor) needs Xcode 27; the macOS 15 and 26 runners stop
+    # at 26. If GitHub has none free for 15 minutes the job is cancelled: use
+    # "Re-run failed jobs".
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
