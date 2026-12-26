@@ -1,22 +1,17 @@
 package app.privacybrowser
 
 import app.privacybrowser.settings.CrashScrubber
-import io.sentry.JsonSerializer
-import io.sentry.SentryEvent
-import io.sentry.SentryOptions
-import io.sentry.protocol.App
-import io.sentry.protocol.DebugImage
-import io.sentry.protocol.DebugMeta
-import io.sentry.protocol.Device
-import io.sentry.protocol.OperatingSystem
-import java.io.StringWriter
-import java.util.Date
+import java.io.IOException
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The same cases are in the iPhone/Mac (CrashScrubberTests.swift) and Windows
+ * The cases for the text are also in the iPhone/Mac (CrashScrubberTests.swift) and Windows
  * (CrashScrubberTests.cs) tests, so all apps remove the same things.
  */
 class CrashScrubberTest {
@@ -41,41 +36,6 @@ class CrashScrubberTest {
     }
 
     @Test
-    fun keepsOnlyWhatThePrivacyPolicyLists() {
-        val event = SentryEvent().apply {
-            setTag("installer", "store")
-            contexts.setDevice(Device().apply {
-                id = "install-id"
-                name = "Aisha's phone"
-                model = "Pixel 8"
-                bootTime = Date(1)
-                connectionType = "wifi"
-                freeMemory = 5
-                locale = "en_GB"
-                setUnknown(mapOf("serial" to "secret"))
-            })
-            contexts.setOperatingSystem(OperatingSystem().apply { version = "15"; kernelVersion = "5.10-secret" })
-            contexts.setApp(App().apply { appVersion = "0.2.0"; appStartTime = Date(2); deviceAppHash = "secret" })
-            contexts["somethingNew"] = "secret"
-            debugMeta = DebugMeta().apply {
-                images = listOf(DebugImage().apply { codeFile = "/data/app/~~aB3==/app.onebrowser-xYz==/lib/arm64/libgojni.so" })
-            }
-        }
-        val sent = CrashScrubber.clean(event)
-        assertEquals(setOf("device", "os", "app"), sent.contexts.keys().toList().toSet())
-        val device = sent.contexts.device!!
-        assertEquals(listOf("Pixel 8", 5L, "en_GB"), listOf(device.model, device.freeMemory, device.locale))
-        assertEquals("15", sent.contexts.operatingSystem!!.version)
-        assertEquals("0.2.0", sent.contexts.app!!.appVersion)
-        assertEquals("/data/app/[app]/lib/arm64/libgojni.so", sent.debugMeta!!.images!!.single().codeFile)
-
-        val json = StringWriter().also { JsonSerializer(SentryOptions()).serialize(sent, it) }.toString()
-        for (gone in listOf("install-id", "Aisha", "secret", "boot_time", "app_start_time", "wifi", "installer", "xYz")) {
-            assertFalse(gone, json.contains(gone))
-        }
-    }
-
-    @Test
     fun keepsCodeDetails() {
         for (text in listOf(
             "Fatal error in TabStore.swift:42 at 12:30:45",
@@ -83,5 +43,60 @@ class CrashScrubberTest {
         )) {
             assertEquals(text, CrashScrubber.scrub(text))
         }
+    }
+
+    private val before = Thread.getDefaultUncaughtExceptionHandler()
+
+    @After fun restore() = Thread.setDefaultUncaughtExceptionHandler(before)
+
+    /** What Android's own handler gets when [e] ends the app. */
+    private fun handedOn(e: Throwable): Throwable {
+        val got = mutableListOf<Throwable>()
+        Thread.setDefaultUncaughtExceptionHandler { _, crash -> got += crash }
+        CrashScrubber.install()
+        CrashScrubber.install()
+        Thread.getDefaultUncaughtExceptionHandler()!!.uncaughtException(Thread.currentThread(), e)
+        return got.single()
+    }
+
+    @Test
+    fun handsOnTheSameCrashWithoutAddresses() {
+        val url = "https://bank.example.com/login?u=me"
+        val e = IllegalStateException("Can't open $url", IOException("bank.example.com refused", RuntimeException()))
+        e.addSuppressed(IllegalArgumentException("Bad address $url", IOException(url)))
+        val crash = handedOn(e)
+        val expected = e.stackTraceToString().replace(url, "[url]").replace("bank.example.com", "[host]")
+        assertEquals(expected, crash.stackTraceToString())
+        // Android reads these on their own too.
+        assertEquals("Can't open [url]", crash.message)
+        assertEquals("[host] refused", crash.cause!!.message)
+        assertArrayEquals(e.stackTrace, crash.stackTrace)
+        assertArrayEquals(e.cause!!.stackTrace, crash.cause!!.stackTrace)
+    }
+
+    @Test
+    fun copesWithOddCrashes() {
+        assertEquals("java.lang.NullPointerException", handedOn(NullPointerException()).toString())
+        val loop = RuntimeException("one")
+        loop.initCause(RuntimeException("two", loop)).addSuppressed(loop)
+        val copy = handedOn(loop)
+        assertEquals("two", copy.cause!!.message)
+        assertEquals(null, copy.cause!!.cause)
+        val broken = object : RuntimeException() {
+            override val message: String get() = error("no message")
+        }
+        assertEquals("[unreadable]", handedOn(broken).message)
+        assertTrue(handedOn(RuntimeException("a".repeat(5_000_000))).message!!.length <= 2_000)
+        // Too deep to copy: still handed on, so the app still ends.
+        var deep = RuntimeException("deep")
+        repeat(200_000) { deep = RuntimeException("deep", deep) }
+        assertNotNull(handedOn(deep))
+    }
+
+    @Test
+    fun withoutASystemHandlerNothingChanges() {
+        Thread.setDefaultUncaughtExceptionHandler(null)
+        CrashScrubber.install()
+        assertSame(null, Thread.getDefaultUncaughtExceptionHandler())
     }
 }

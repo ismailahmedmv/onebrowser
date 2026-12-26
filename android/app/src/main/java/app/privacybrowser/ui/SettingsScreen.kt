@@ -28,18 +28,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.privacybrowser.BuildConfig
 import app.privacybrowser.browser.TabManager
-import app.privacybrowser.settings.CrashReporting
 import app.privacybrowser.settings.SearchEngine
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(manager: TabManager, onBack: () -> Unit, onOpenNetwork: () -> Unit = {}) {
     val settings = manager.settings
-    val context = LocalContext.current
     var chooseEngine by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     var about by remember { mutableStateOf<String?>(null) }
@@ -139,21 +136,6 @@ fun SettingsScreen(manager: TabManager, onBack: () -> Unit, onOpenNetwork: () ->
                 supportingContent = { Text("Cookies, cache and site data from normal tabs") },
                 modifier = Modifier.clickable { confirmClear = true },
             )
-
-            if (CrashReporting.isAvailable) {
-                SectionTitle("Help fix bugs")
-                SwitchRow("Send crash reports", settings.sendCrashReports) {
-                    settings.sendCrashReports = it
-                    CrashReporting.apply(context, it)
-                }
-                Text(
-                    "When One Browser crashes, sends the developer what went wrong in the app's code, the app version " +
-                        "and your device model. Never the sites you visit, what you type, your servers or your IP address.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                )
-            }
 
             SectionTitle("Network")
             val network = manager.network

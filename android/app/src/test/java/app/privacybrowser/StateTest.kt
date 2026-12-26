@@ -90,6 +90,16 @@ class AppSettingsTest {
         assertTrue(prefs.getBoolean("blockVideoAds", false))
     }
 
+    @Test fun theOldCrashReportChoiceIsForgotten() {
+        val prefs = context.getSharedPreferences("coral_settings", 0)
+        prefs.edit().putBoolean("sendCrashReports", true).commit()
+        val left = listOf(File(context.filesDir, "INSTALLATION"), File(context.cacheDir, "sentry/1/report"))
+        left.forEach { it.parentFile!!.mkdirs(); it.writeText("x") }
+        AppSettings(context)
+        assertFalse(prefs.contains("sendCrashReports"))
+        left.forEach { assertFalse(it.path, it.exists()) }
+    }
+
     @Test fun settingsAreSaved() {
         val settings = AppSettings(context)
         settings.searchEngine = SearchEngine.Ecosia

@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.privacybrowser.blocking.Site
+import java.io.File
 import kotlin.properties.ReadWriteProperty
 import kotlin.reflect.KProperty
 
@@ -49,6 +50,15 @@ private class PrivateChoices {
 class AppSettings(context: Context) {
     // The file keeps its early name so settings survive updates.
     private val prefs = context.getSharedPreferences("coral_settings", Context.MODE_PRIVATE)
+
+    init {
+        // Earlier versions could send crash reports. The choice goes, and what the reports left on the phone.
+        if (prefs.contains(K_OLD_CRASH_REPORTS)) {
+            prefs.edit().remove(K_OLD_CRASH_REPORTS).apply()
+            File(context.filesDir, "INSTALLATION").delete()
+            File(context.cacheDir, "sentry").deleteRecursively()
+        }
+    }
 
     private var engineState by mutableStateOf(SearchEngine.fromKey(prefs.getString(K_ENGINE, null)))
     var searchEngine: SearchEngine
@@ -118,8 +128,6 @@ class AppSettings(context: Context) {
     var blockVideoAds by BoolPref(K_VIDEO_ADS, prefs.getBoolean(K_OLD_YOUTUBE, true))
     /** Known phishing and malware sites show a warning first. */
     var warnDangerousSites by BoolPref(K_DANGEROUS, true)
-    /** Crash reports go to the developer to fix bugs (CrashReporting.kt). Off unless turned on. */
-    var sendCrashReports by BoolPref(K_CRASH_REPORTS, false)
 
     /** A Boolean setting that Compose watches and SharedPreferences keeps. */
     private inner class BoolPref(private val key: String, default: Boolean) : ReadWriteProperty<Any?, Boolean> {
@@ -227,6 +235,6 @@ class AppSettings(context: Context) {
         /** The setting before it covered every site; its value is the first one of [blockVideoAds]. */
         const val K_OLD_YOUTUBE = "blockYouTubeAds"
         const val K_DANGEROUS = "warnDangerousSites"
-        const val K_CRASH_REPORTS = "sendCrashReports"
+        const val K_OLD_CRASH_REPORTS = "sendCrashReports"
     }
 }

@@ -4,7 +4,7 @@ import android.app.Application
 import app.privacybrowser.blocking.Blocker
 import app.privacybrowser.network.AppNetwork
 import app.privacybrowser.settings.AppSettings
-import app.privacybrowser.settings.CrashReporting
+import app.privacybrowser.settings.CrashScrubber
 
 /** Holds what every screen shares: the settings, the blocklist and the network. */
 class OneBrowserApplication : Application() {
@@ -17,9 +17,8 @@ class OneBrowserApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        CrashScrubber.install()
         settings = AppSettings(this)
-        // First, so a crash while starting up is caught too (if allowed).
-        CrashReporting.apply(this, settings.sendCrashReports)
         blocker.load(this)
         network = AppNetwork(this)
         network.apply()
