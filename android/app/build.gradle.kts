@@ -7,6 +7,9 @@ plugins {
 android {
     namespace = "app.privacybrowser"
     compileSdk = 36
+    // Strips the native libraries and keeps their names for Google Play. Without
+    // it, Gradle wants one exact version (tools/build.sh and GitHub set this).
+    System.getenv("ANDROID_NDK_HOME")?.let { ndkPath = it }
 
     defaultConfig {
         applicationId = "app.onebrowser"
@@ -54,7 +57,8 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("release")
+            // Without the key (on GitHub) the bundle is built, but not signed.
+            signingConfig = signingConfigs.getByName("release").takeIf { it.storeFile != null }
             // The bundle carries what Google Play needs to show real names in its own crash
             // reports: R8's code map always, and with this the names in native libraries that
             // weren't built without them.

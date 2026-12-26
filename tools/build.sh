@@ -54,16 +54,14 @@ case $WHAT in
     if mac; then
       step "iOS unit tests (simulator)"
       engine ios
-      (cd ios && xcodegen generate -q && xcodebuild test -project PrivacyBrowser.xcodeproj -scheme PrivacyBrowser \
-        -destination "platform=iOS Simulator,name=${IOS_SIMULATOR:-iPhone 17}" -only-testing:PrivacyBrowserTests -quiet)
+      tools/test_ios.sh "${IOS_SIMULATOR:-iPhone}" PrivacyBrowserTests
     fi
     ;;
   android)
     [[ -n ${ONEBROWSER_KS_PASS:-} ]] || { echo "Set ONEBROWSER_KS_PASS to the upload key's password first."; exit 1; }
     engine android
     tor_assets
-    # Uploads the code map to Sentry when the token is there.
-    source tools/sentry-env.sh
+    source tools/android_ndk.sh
     step "Play bundle"
     (cd android && ./gradlew --no-daemon :app:bundleRelease)
     ls -lh android/app/build/outputs/bundle/release/*.aab
@@ -87,17 +85,6 @@ case $WHAT in
 PLIST
     xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportOptionsPlist "$(dirname "$ARCHIVE")/export.plist" \
       -allowProvisioningUpdates -quiet
-    if [[ -r $HOME/.sentry/onebrowser.token ]] && command -v sentry-cli >/dev/null; then
-      step "Crash symbols to Sentry"
-      if ! tools/upload_ios_symbols.sh "$ARCHIVE"; then
-        # The symbols are only in the archive, so it has to stay until they are uploaded.
-        mkdir -p build
-        KEPT=build/OneBrowser-$(date +%Y-%m-%d-%H%M).xcarchive
-        mv "$ARCHIVE" "$KEPT"
-        echo "Symbol upload failed; the build itself is fine. Try again, then delete the archive:"
-        echo "  tools/upload_ios_symbols.sh $KEPT"
-      fi
-    fi
     rm -rf "$(dirname "$ARCHIVE")"
     echo "Uploaded. It shows in App Store Connect > TestFlight after processing."
     ;;

@@ -19,8 +19,16 @@ DERIVED=$(mktemp -d /tmp/onebrowser-mac.XXXXXX)
 trap 'rm -rf "$DERIVED"' EXIT
 DEST='platform=macOS,variant=Mac Catalyst,arch=arm64'
 
+# GitHub's Macs have no Apple account, so there the app is signed for that Mac only.
+SIGN=()
+[[ -z ${GITHUB_ACTIONS:-} ]] || SIGN=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=)
+
+RESULT=0
 xcodebuild test -project ios/PrivacyBrowser.xcodeproj -scheme PrivacyBrowser \
-  -destination "$DEST" -derivedDataPath "$DERIVED" -only-testing:PrivacyBrowserTests -quiet
+  -destination "$DEST" -derivedDataPath "$DERIVED" -only-testing:PrivacyBrowserTests \
+  -resultBundlePath "$DERIVED/tests.xcresult" ${SIGN[@]+"${SIGN[@]}"} -quiet || RESULT=$?
+[[ ! -d $DERIVED/tests.xcresult ]] || xcrun xcresulttool get test-results summary --path "$DERIVED/tests.xcresult" || true
+[[ $RESULT == 0 ]] || exit "$RESULT"
 
 if [[ ${1:-} == archive ]]; then
   mkdir -p "$ROOT/build"

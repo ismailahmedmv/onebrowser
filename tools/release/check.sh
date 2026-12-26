@@ -89,13 +89,7 @@ if [[ $DEVICE == 0 ]]; then
 else
   ios_a11y() {
     mac || { echo "Needs a Mac with Xcode."; return 1; }
-    local dd; dd=$(mktemp -d)
-    (cd ios && xcodegen generate -q && xcodebuild test -project PrivacyBrowser.xcodeproj -scheme PrivacyBrowser \
-      -destination "platform=iOS Simulator,name=${IOS_SIMULATOR:-iPhone 17}" -derivedDataPath "$dd" \
-      -only-testing:PrivacyBrowserUITests/AccessibilityAuditTests -quiet)
-    local status=$?
-    rm -rf "$dd"   # the Mac is short on space
-    return "$status"
+    tools/test_ios.sh "${IOS_SIMULATOR:-iPhone}" PrivacyBrowserUITests/AccessibilityAuditTests
   }
   android_a11y() {
     have adb || { missing adb "install Android Studio's platform tools"; return; }
