@@ -1,3 +1,4 @@
+import CryptoKit
 import XCTest
 @testable import PrivacyBrowser
 
@@ -137,18 +138,17 @@ final class ListSetTests: XCTestCase {
     }
 
     func testAManifestCantReachOutsideTheFolder() throws {
+        let lists = ListUpdater(folder: folder, defaults: defaults)
         try write(makeSet("one.invalid"), to: folder)
-        let files = try XCTUnwrap(ListUpdater(folder: folder, defaults: defaults).downloadedBlocklist())
+        let files = try XCTUnwrap(lists.downloadedBlocklist())
         XCTAssertNotNil(files("rules-network-1", "json"))
         XCTAssertNil(files("../secret", "json"))
         XCTAssertNil(files("/etc/hosts", "json"))
     }
 
     func testAnUpdateGoesInAllAtOnce() async throws {
-        let lists = ListUpdater(folder: folder, defaults: defaults)
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [ListServer.self]
-        let session = URLSession(configuration: configuration)
+        let lists = ListUpdater(folder: folder, defaults: defaults, keys: ListServer.keys)
+        let session = ListServer.session()
 
         ListServer.serve(makeSet("one.invalid"))
         await lists.update(using: session)
@@ -177,6 +177,113 @@ final class ListSetTests: XCTestCase {
         // Nothing new: no reload.
         await lists.update(using: session)
         XCTAssertEqual(lists.generation, 2)
+
+        // Still used after the app starts again.
+        XCTAssertNotNil(ListUpdater(folder: folder, defaults: defaults, keys: ListServer.keys).downloadedBlocklist())
+    }
+
+    // MARK: Signatures
+
+    /// The list key and the signed manifest in tools/testdata.
+    private static let sampleKey = """
+        # A key made only for the tests; its private half was thrown away. Never ships.
+        MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE40rSjk/uYpjZqbWfxxekZSXiWzMLDbn3s5JwLbtbZxdYTd56lWFnw3R/NHFQTV8lhSJ9sYmQWrKaaavPkxOj2Q==
+        """
+    private static let sample = """
+        MEQCIHcW79Zi8BuXsj8y2qlujmyHcA8QICRbzqc+pdsaIGRBAiAxJGYYrx1WpKx1+rFRnhCxbZPDUzLtCCCWFLjEBi0f6A==
+        {"built":"2027-01-04T05:00:00Z","files":{},"format":1,"switches":{"youtube":false}}
+
+        """
+
+    func testReadsTheSampleEveryAppIsTestedWith() throws {
+        let keys = ListUpdater.keys(in: Self.sampleKey)
+        XCTAssertEqual(keys.count, 1, "the comment isn't a key")
+        let json = try XCTUnwrap(ListUpdater.verified(Data(Self.sample.utf8), keys: keys))
+        let manifest = try ListUpdater.Manifest(json: json)
+        XCTAssertEqual(manifest.built, try Date("2027-01-04T05:00:00Z", strategy: .iso8601))
+        XCTAssertEqual(manifest.switches, ["youtube": false])
+        // With another key beside it, as while a key is being replaced.
+        XCTAssertNotNil(ListUpdater.verified(Data(Self.sample.utf8), keys: ListServer.keys + keys))
+    }
+
+    /// A damaged line in lists/list-keys.txt would quietly stop updates.
+    func testEveryKeyInTheAppCanBeRead() throws {
+        let file = try XCTUnwrap(Bundle.main.url(forResource: "list-keys", withExtension: "txt"))
+        let lines = try String(contentsOf: file, encoding: .utf8).split(whereSeparator: \.isNewline)
+        XCTAssertEqual(ListUpdater.bundledKeys().count, lines.filter { !$0.hasPrefix("#") }.count)
+    }
+
+    func testAnythingElseIsRefused() {
+        let keys = ListUpdater.keys(in: Self.sampleKey)
+        for (name, file) in [
+            "a changed switch": Self.sample.replacingOccurrences(of: "false", with: "true"),
+            "a byte more": Self.sample + " ",
+            "no last newline": String(Self.sample.dropLast()),
+            "no signature": String(Self.sample.drop { $0 != "{" }),
+            "only a signature": String(Self.sample.prefix { $0 != "\n" }),
+            "an empty first line": "\n" + Self.sample,
+            "nothing": "",
+        ] {
+            XCTAssertNil(ListUpdater.verified(Data(file.utf8), keys: keys), name)
+        }
+        XCTAssertNil(ListUpdater.verified(Data(Self.sample.utf8), keys: ListServer.keys), "another key")
+        XCTAssertNil(ListUpdater.verified(Data(Self.sample.utf8), keys: []))
+    }
+
+    /// Nothing from a manifest that isn't accepted is used, its switches included.
+    func testOnlyASignedManifestThatIsntOlderCounts() async {
+        let lists = ListUpdater(folder: folder, defaults: defaults, keys: ListServer.keys)
+        let session = ListServer.session()
+        func isYouTubeOn() -> Bool { RemoteSwitches.isOn(RemoteSwitches.youTube, defaults: defaults) }
+
+        ListServer.serve(makeSet("one.invalid"), switches: #"{"youtube":false}"#, signedBy: P256.Signing.PrivateKey())
+        await lists.update(using: session)
+        XCTAssertNotNil(lists.lastError)
+        ListServer.serve(makeSet("one.invalid"), built: nil, switches: #"{"youtube":false}"#)
+        await lists.update(using: session)
+        XCTAssertNotNil(lists.lastError)
+        XCTAssertNil(lists.downloadedBlocklist())
+        XCTAssertTrue(isYouTubeOn())
+
+        ListServer.serve(makeSet("two.invalid"), built: "2027-02-01T00:00:00Z", switches: #"{"youtube":false}"#)
+        await lists.update(using: session)
+        XCTAssertNil(lists.lastError)
+        XCTAssertEqual(lists.generation, 1)
+        XCTAssertFalse(isYouTubeOn())
+
+        // An older one, also after the app starts again.
+        let again = ListUpdater(folder: folder, defaults: defaults, keys: ListServer.keys)
+        ListServer.serve(makeSet("one.invalid"), built: "2027-01-31T23:59:59Z")
+        await again.update(using: session)
+        XCTAssertNotNil(again.lastError)
+        XCTAssertEqual(again.generation, 0)
+        XCTAssertFalse(isYouTubeOn())
+    }
+
+    func testWithoutAKeyNothingIsDownloadedOrKept() async throws {
+        XCTAssertTrue(ListUpdater.keys(in: "# no key yet\n\nnot a key\n").isEmpty)
+        let signed = ListUpdater(folder: folder, defaults: defaults, keys: ListServer.keys)
+        ListServer.serve(makeSet("one.invalid"))
+        await signed.update(using: ListServer.session())
+        XCTAssertNotNil(signed.downloadedBlocklist())
+
+        let lists = ListUpdater(folder: folder, defaults: defaults, keys: [])
+        XCTAssertNil(lists.downloadedBlocklist())
+        ListServer.serve(makeSet("two.invalid"))
+        await lists.update(using: ListServer.session())
+        XCTAssertEqual(ListServer.requests, 0)
+        XCTAssertNil(lists.downloadedBlocklist())
+    }
+
+    /// Lists and switches from a version that didn't check signatures go.
+    func testUnsignedLeftoversArentUsed() throws {
+        try write(makeSet("one.invalid"), to: folder)
+        RemoteSwitches.save([RemoteSwitches.youTube: false], defaults: defaults)
+        defaults.set(Date.now, forKey: "listsUpdated")
+        let lists = ListUpdater(folder: folder, defaults: defaults, keys: ListServer.keys)
+        XCTAssertNil(lists.downloadedBlocklist())
+        XCTAssertNil(lists.lastUpdate, "so new ones are fetched right away")
+        XCTAssertTrue(RemoteSwitches.isOn(RemoteSwitches.youTube, defaults: defaults))
     }
 }
 
@@ -191,10 +298,8 @@ final class ListScheduleTests: XCTestCase {
             defaults.removePersistentDomain(forName: suite)
             try? FileManager.default.removeItem(at: folder)
         }
-        let lists = ListUpdater(folder: folder, defaults: defaults)
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [ListServer.self]
-        let session = URLSession(configuration: configuration)
+        let lists = ListUpdater(folder: folder, defaults: defaults, keys: ListServer.keys)
+        let session = ListServer.session()
         var checks = 0
         func counted() -> URLSession {
             checks += 1
@@ -204,7 +309,7 @@ final class ListScheduleTests: XCTestCase {
             await lists.updateIfDue(using: counted(), now: Date.now.addingTimeInterval(hours * 3_600))
         }
 
-        ListServer.serve([:], missing: "manifest.json")
+        ListServer.serve([:], missing: "manifest.signed")
         await check(after: 0)
         await check(after: 0.5)
         XCTAssertEqual(checks, 1)
@@ -234,15 +339,36 @@ final class ListScheduleTests: XCTestCase {
 
 /// Answers the list updater's requests from memory.
 private final class ListServer: URLProtocol {
+    private static let key = P256.Signing.PrivateKey()
+    /// What an updater needs to accept these lists.
+    static var keys: [P256.Signing.PublicKey] { [key.publicKey] }
+
     private static let lock = NSLock()
     private nonisolated(unsafe) static var files: [String: Data] = [:]
+    private nonisolated(unsafe) static var asked = 0
+    /// Requests since the last `serve`.
+    static var requests: Int { lock.withLock { asked } }
 
-    static func serve(_ set: [String: Data], missing: String? = nil) {
+    static func session() -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [ListServer.self]
+        return URLSession(configuration: configuration)
+    }
+
+    static func serve(_ set: [String: Data], missing: String? = nil, built: String? = "2027-01-04T05:00:00Z",
+                      switches: String = "{}", signedBy signer: P256.Signing.PrivateKey? = nil) {
         let entries = set.map { #""\#($0.key)":{"sha256":"\#(ListUpdater.sha256($0.value))","size":\#($0.value.count)}"# }
+        let date = built.map { #""built":"\#($0)","# } ?? ""
+        let json = Data(#"{\#(date)"format":1,"files":{\#(entries.joined(separator: ","))},"switches":\#(switches)}"#.utf8)
         var all = set
-        all["manifest.json"] = Data(#"{"format":1,"files":{\#(entries.joined(separator: ","))}}"#.utf8)
+        if let signature = try? (signer ?? key).signature(for: json) {
+            all["manifest.signed"] = Data((signature.derRepresentation.base64EncodedString() + "\n").utf8) + json
+        }
         if let missing { all[missing] = nil }
-        lock.withLock { files = all }
+        lock.withLock {
+            files = all
+            asked = 0
+        }
     }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -251,7 +377,10 @@ private final class ListServer: URLProtocol {
     override func startLoading() {
         guard let url = request.url else { return }
         let name = String(url.path.split(separator: "/v1/").last ?? "")
-        let data = Self.lock.withLock { Self.files[name] }
+        let data = Self.lock.withLock {
+            Self.asked += 1
+            return Self.files[name]
+        }
         let response = HTTPURLResponse(url: url, statusCode: data == nil ? 404 : 200, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         if let data { client?.urlProtocol(self, didLoad: data) }

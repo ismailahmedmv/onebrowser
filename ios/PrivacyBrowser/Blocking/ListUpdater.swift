@@ -6,13 +6,15 @@ import Observation
 /// the small manifest from the public onebrowser-lists repo (rebuilt on the
 /// Mac with tools/publish_lists.sh) and downloads only the files that
 /// changed, and takes the remote switches from it (RemoteSwitches), through
-/// the default country profile's route. Files are checked against their
-/// SHA-256 and replace the old ones together, once all have arrived; until
-/// the first update, the lists bundled in the app are used.
+/// the default country profile's route. The manifest counts only if one of
+/// the keys in the app signed it and it isn't older than the last one. Files
+/// are checked against the SHA-256 in it and replace the old ones together,
+/// once all have arrived; until the first update, the lists bundled in the
+/// app are used.
 @MainActor
 @Observable
 final class ListUpdater {
-    static let base = URL(string: "https://raw.githubusercontent.com/ismailahmedmv/onebrowser-lists/main/v1/")!
+    static let base = URL(string: "https://raw.githubusercontent.com/ismailahmedmv/onebrowser-lists/published/v1/")!
     static let interval: TimeInterval = 86_400
     /// After a check that failed.
     static let retryAfter: TimeInterval = 3_600
@@ -24,14 +26,52 @@ final class ListUpdater {
 
     @ObservationIgnored let folder: URL
     @ObservationIgnored private let defaults: UserDefaults
+    /// Any of these may sign the manifest. With none, nothing is downloaded.
+    @ObservationIgnored private let keys: [P256.Signing.PublicKey]
     @ObservationIgnored private var running = false
     @ObservationIgnored private var lastTry: Date?
 
     init(folder: URL = URL.applicationSupportDirectory.appending(path: "Lists", directoryHint: .isDirectory),
-         defaults: UserDefaults = .standard) {
+         defaults: UserDefaults = .standard, keys: [P256.Signing.PublicKey] = ListUpdater.bundledKeys()) {
         self.folder = folder
         self.defaults = defaults
+        self.keys = keys
+        if keys.isEmpty || defaults.object(forKey: Self.builtKey) == nil {
+            // Anything here came without a signature, or there's no key to
+            // trust: back to what's in the app.
+            try? FileManager.default.removeItem(at: folder)
+            RemoteSwitches.save(nil, defaults: defaults)
+            defaults.removeObject(forKey: "listsUpdated")
+        }
         lastUpdate = defaults.object(forKey: "listsUpdated") as? Date
+    }
+
+    /// When the newest manifest accepted so far was built.
+    private static let builtKey = "listsBuilt"
+
+    /// The keys in lists/list-keys.txt, which is in the app.
+    nonisolated static func bundledKeys() -> [P256.Signing.PublicKey] {
+        guard let url = Bundle.main.url(forResource: "list-keys", withExtension: "txt"),
+              let text = try? String(contentsOf: url, encoding: .utf8) else { return [] }
+        return keys(in: text)
+    }
+
+    /// One base64 key per line. Comments and anything else that isn't a key are left out.
+    nonisolated static func keys(in text: String) -> [P256.Signing.PublicKey] {
+        text.split(whereSeparator: \.isNewline).compactMap { line in
+            Data(base64Encoded: line.trimmingCharacters(in: .whitespaces))
+                .flatMap { try? P256.Signing.PublicKey(derRepresentation: $0) }
+        }
+    }
+
+    /// The JSON in a signed manifest: the first line is the signature, and
+    /// every byte after it is what was signed. Nil if none of the keys signed it.
+    nonisolated static func verified(_ file: Data, keys: [P256.Signing.PublicKey]) -> Data? {
+        guard let lineEnd = file.firstIndex(of: UInt8(ascii: "\n")),
+              let der = Data(base64Encoded: Data(file[..<lineEnd])),
+              let signature = try? P256.Signing.ECDSASignature(derRepresentation: der) else { return nil }
+        let json = Data(file[file.index(after: lineEnd)...])
+        return keys.contains { $0.isValidSignature(signature, for: json) } ? json : nil
     }
 
     /// The downloaded copy of a list ("ios/rules-network-1.json",
@@ -68,14 +108,19 @@ final class ListUpdater {
     }
 
     func update(using session: URLSession) async {
-        guard !running else { return }
+        guard !running, !keys.isEmpty else { return }
         running = true
         defer { running = false }
         do {
-            let (data, response) = try await session.data(from: Self.base.appending(path: "manifest.json"))
+            let (data, response) = try await session.data(from: Self.base.appending(path: "manifest.signed"))
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw UpdateError.status }
-            let manifest = try JSONDecoder().decode(Manifest.self, from: data)
+            guard let json = Self.verified(data, keys: keys) else { throw UpdateError.signature }
+            let manifest = try Manifest(json: json)
             guard manifest.format == 1 else { throw UpdateError.format }
+            // An old one, signed too, could bring back a bad list or switch.
+            let newest = defaults.object(forKey: Self.builtKey) as? Date ?? .distantPast
+            guard let built = manifest.built, built >= newest else { throw UpdateError.old }
+            defaults.set(built, forKey: Self.builtKey)
             RemoteSwitches.save(manifest.switches, defaults: defaults)
             // New files wait here until all have arrived, so a download that
             // stops halfway changes nothing (and carries on next time).
@@ -143,16 +188,26 @@ final class ListUpdater {
     struct Manifest: Decodable {
         struct Entry: Decodable { var sha256: String; var size: Int }
         var format: Int
+        /// When it was made, as in "2027-01-04T05:00:00Z".
+        var built: Date?
         var files: [String: Entry]
         /// Features turned off remotely (RemoteSwitches); missing means all on.
         var switches: [String: Bool]?
+
+        init(json: Data) throws {
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            self = try decoder.decode(Manifest.self, from: json)
+        }
     }
 
     enum UpdateError: LocalizedError {
-        case status, format, checksum(String)
+        case status, signature, format, old, checksum(String)
         var errorDescription: String? {
             switch self {
             case .status: "The list server didn't answer."
+            case .signature: "The lists aren't signed by One Browser."
+            case .old: "The lists are older than the ones from before."
             case .format: "The lists are in a newer format; update One Browser."
             case .checksum(let name): "\(name) arrived damaged."
             }

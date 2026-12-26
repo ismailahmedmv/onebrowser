@@ -152,9 +152,10 @@ final class RemoteSwitchesTests: XCTestCase {
 
     func testManifestSwitchesDecode() throws {
         let json = #"{"format":1,"files":{},"switches":{"youtube":false}}"#
-        let manifest = try JSONDecoder().decode(ListUpdater.Manifest.self, from: Data(json.utf8))
+        let manifest = try ListUpdater.Manifest(json: Data(json.utf8))
         XCTAssertEqual(manifest.switches, ["youtube": false])
-        let old = try JSONDecoder().decode(ListUpdater.Manifest.self, from: Data(#"{"format":1,"files":{}}"#.utf8))
+        XCTAssertNil(manifest.built)
+        let old = try ListUpdater.Manifest(json: Data(#"{"format":1,"files":{}}"#.utf8))
         XCTAssertNil(old.switches)
     }
 }
