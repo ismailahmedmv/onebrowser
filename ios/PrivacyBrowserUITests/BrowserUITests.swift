@@ -150,10 +150,13 @@ final class BrowserUITests: XCTestCase {
         XCTAssertEqual(app.state, .runningForeground)
     }
 
-    /// Waits for something, and names it when it doesn't come.
+    /// Waits for something. When it doesn't come, names it and says what is there.
     @discardableResult
     private func wait(_ element: XCUIElement, _ name: String) -> XCUIElement {
-        XCTAssertTrue(element.waitForExistence(timeout: 10), "\(name) didn't appear")
+        if !element.waitForExistence(timeout: 10) {
+            let there = app.buttons.allElementsBoundByIndex.prefix(40).map { "\($0.label) \($0.frame)" }
+            XCTFail("\(name) didn't appear. Buttons on the screen: \(there.joined(separator: " | "))")
+        }
         return element
     }
 

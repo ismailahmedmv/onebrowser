@@ -60,9 +60,14 @@ struct ShieldsSheet: View {
                 }
                 Section {
                     LabeledContent("Blocked since you installed One Browser", value: settings.totalBlocked.formatted())
-                    Button("Blocking Settings") {
+                    Button {
                         dismiss()
                         showSettings = true
+                    } label: {
+                        Label {
+                            // Blue text is hard to read on a half-height sheet.
+                            Text("Blocking Settings").foregroundStyle(Color.primary)
+                        } icon: { Image(systemName: "gearshape") }
                     }
                 }
             }

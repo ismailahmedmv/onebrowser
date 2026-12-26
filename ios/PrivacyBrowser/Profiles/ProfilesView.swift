@@ -67,7 +67,10 @@ struct ProfilesView: View {
                         }
                     }
                 } label: {
+                    // The whole row opens the menu, not only the words.
                     Label("Add Profile", systemImage: "plus")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(.rect)
                 }
                 .accessibilityIdentifier("Add Profile")
                 .disabled(profiles.unreadable)
