@@ -118,7 +118,8 @@ def go_entries():
                 packages.setdefault(path, set()).update(
                     (relative, os.path.join(package_dir, name)) for name in files.split(",") if name)
     for path in ALWAYS_GO:
-        info = json.loads(go("list", "-m", "-json", path))
+        # Downloads it if need be: nothing in the engine's own code brings it in.
+        info = json.loads(go("mod", "download", "-json", path))
         modules[path] = (info["Version"], info["Dir"])
         platforms.setdefault(path, set()).update(("ios", "android"))
 

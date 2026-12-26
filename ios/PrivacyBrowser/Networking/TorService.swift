@@ -197,13 +197,13 @@ final class TorService {
     /// Asks how far Tor has got (events only report what's new) and which
     /// port it listens on. The port changes when Tor is turned off and on.
     private func readStatus(_ controller: TorController) {
-        controller.getInfo(forKeys: ["status/bootstrap-phase"]) { [weak self] values in
+        controller.getInfoForKeys(["status/bootstrap-phase"]) { [weak self] values in
             let progress = Self.bootstrapProgress(values.first ?? "")
             Task { @MainActor in
                 if let progress { self?.bootstrapped(progress, "") }
             }
         }
-        controller.getInfo(forKeys: ["net/listeners/socks"]) { [weak self] values in
+        controller.getInfoForKeys(["net/listeners/socks"]) { [weak self] values in
             // e.g. "127.0.0.1:49152" (quoted), maybe several.
             let first = values.first?.split(separator: " ").first.map(String.init) ?? ""
             let port = Int(first.trimmingCharacters(in: CharacterSet(charactersIn: "\"")).split(separator: ":").last ?? "") ?? 0
