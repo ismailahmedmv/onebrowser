@@ -1,0 +1,2 @@
+# Signed bytes: Windows checkouts must not turn line endings into CRLF.
+* -text
