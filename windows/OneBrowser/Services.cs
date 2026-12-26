@@ -1,3 +1,4 @@
+using OneBrowser.Core.Browsing;
 using OneBrowser.Core.Blocking;
 using OneBrowser.Core.Network;
 using OneBrowser.Core.Settings;
@@ -28,6 +29,13 @@ public sealed class Services
     /// <summary>youtube.js: site-specific, for youtube.com only (the script checks the site itself too).</summary>
     public static Lazy<string?> YouTubeScript { get; } = new(() => ReadScript("youtube.js"));
 
+    public static Lazy<string?> CookieBannersScript { get; } = new(() => ReadScript("cookie-banners.js"));
+    /// <summary>fingerprint.js with a seed made fresh at each launch, so the changes differ between sessions.</summary>
+    public static Lazy<string?> FingerprintScript { get; } = new(() =>
+        ReadScript("fingerprint.js")?.Replace("__ONE_SEED__", System.Security.Cryptography.RandomNumberGenerator.GetInt32(1, int.MaxValue).ToString()));
+    /// <summary>Mozilla Readability plus One Browser's reading page (reader.js, shared with Android).</summary>
+    public static Lazy<string?> ReaderScript { get; } = new(() => ReadScript("reader.js"));
+
     private static string? ReadScript(string name)
     {
         try { return File.ReadAllText(Path.Combine(PageScriptsFolder, name)); }
@@ -41,6 +49,8 @@ public sealed class Services
     public required WebEnvironments Web { get; init; }
     /// <summary>Remote off-switches from the lists manifest (RemoteSwitches.cs).</summary>
     public required RemoteSwitches Switches { get; init; }
+    /// <summary>Bookmarks, history and the last session, on this PC only.</summary>
+    public required BrowsingLibrary Library { get; init; }
     /// <summary>Known phishing and malware sites; replaced whole after each update, read from any thread.</summary>
     public PhishingList Phishing { get => Volatile.Read(ref _phishing); private set => Volatile.Write(ref _phishing, value); }
     private PhishingList _phishing = PhishingList.Empty;
@@ -67,6 +77,7 @@ public sealed class Services
             Network = network,
             Web = new WebEnvironments(network, WebDataFolder),
             Switches = new RemoteSwitches(Path.Combine(UpdatedListsFolder, "switches.json")),
+            Library = new BrowsingLibrary(Path.Combine(DataFolder, "library")),
         };
         Current = services;
         _ = Task.Run(() => services.Phishing = PhishingList.Load(UpdatedListsFolder));

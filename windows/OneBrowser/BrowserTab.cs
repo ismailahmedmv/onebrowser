@@ -75,6 +75,12 @@ public sealed class BrowserTab
     /// <summary>A pop-up was stopped; the address is what it wanted to open.</summary>
     public event Action<BrowserTab, string>? PopupBlocked;
     public event Action<BrowserTab, bool>? FullScreenChanged;
+    /// <summary>A web page finished loading, or its title arrived: for history (normal tabs only).</summary>
+    public event Action<BrowserTab>? PageVisited;
+
+    /// <summary>Showing the reader version of a page (F9).</summary>
+    public bool IsReader { get; private set; }
+    private bool _readerNext;
 
     /// <summary>Sets up WebView2 in the right browser process and profile.</summary>
     public async Task InitializeAsync()
@@ -114,7 +120,12 @@ public sealed class BrowserTab
         core.NavigationCompleted += OnNavigationCompleted;
         core.DOMContentLoaded += OnDomContentLoaded;
         core.NewWindowRequested += OnNewWindowRequested;
-        core.DocumentTitleChanged += (_, _) => { Title = Clean(core.DocumentTitle, Url); Changed?.Invoke(this); };
+        core.DocumentTitleChanged += (_, _) =>
+        {
+            Title = Clean(core.DocumentTitle, Url);
+            Changed?.Invoke(this);
+            if (!IsPrivate && _pageHost != null) PageVisited?.Invoke(this);
+        };
         core.SourceChanged += (_, _) => { Url = core.Source; Changed?.Invoke(this); };
         core.HistoryChanged += (_, _) => Changed?.Invoke(this);
         core.WebMessageReceived += OnWebMessageReceived;
@@ -181,6 +192,39 @@ public sealed class BrowserTab
         }
     }
 
+    /// <summary>
+    /// Shows the page as plain text and pictures (Mozilla Readability, as on
+    /// Android). False if the page has no article.
+    /// </summary>
+    public async Task<bool> ShowReaderAsync()
+    {
+        var script = Services.ReaderScript.Value;
+        if (_core == null || script == null || _pageHost == null) return false;
+        try
+        {
+            var result = await _core.ExecuteScriptAsync(script);
+            var html = System.Text.Json.JsonSerializer.Deserialize<string?>(result);
+            if (string.IsNullOrEmpty(html)) return false;
+            _readerNext = true;
+            _core.NavigateToString(html);
+            return true;
+        }
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException or System.Text.Json.JsonException or System.Runtime.InteropServices.COMException)
+        {
+            _readerNext = false;
+            return false;
+        }
+    }
+
+    /// <summary>Back from the reader version to the page.</summary>
+    public void LeaveReader()
+    {
+        if (IsReader && _core?.CanGoBack == true) _core.GoBack();
+    }
+
+    /// <summary>Locked private tabs hide their page until Windows Hello unlocks them.</summary>
+    public void SetHidden(bool hidden) => View.Visibility = hidden ? Microsoft.UI.Xaml.Visibility.Collapsed : Microsoft.UI.Xaml.Visibility.Visible;
+
     public void Close()
     {
         try { View.Close(); }
@@ -199,6 +243,8 @@ public sealed class BrowserTab
         {
             _ownPage = _ownPageNext;
             _ownPageNext = false;
+            IsReader = _readerNext;
+            _readerNext = false;
             if (!_ownPage) _dangerUrl = null;
             // A pop-up the opener writes into keeps the opener's blocking.
             if (uri == "about:blank" && _openerHost != null) SetPage(_openerUrl!, _openerHost);
@@ -208,6 +254,8 @@ public sealed class BrowserTab
         _ownPage = false;
         _ownPageNext = false;
         _dangerUrl = null;
+        IsReader = false;
+        _readerNext = false;
         var settings = _services.Settings;
         if (_services.Network.Store.ProfilesUnreadable)
         {
@@ -268,18 +316,25 @@ public sealed class BrowserTab
     private async Task UpdatePageScriptsAsync(CoreWebView2 core)
     {
         var s = _services.Settings;
-        var on = _shieldsUp && s.BlockVideoAds;
-        var general = on && _services.Switches.IsOn(RemoteSwitches.VideoAds) ? Services.VideoAdsScript.Value : null;
-        var youTube = on && _services.Switches.IsOn(RemoteSwitches.YouTube) ? Services.YouTubeScript.Value : null;
-        var state = (general != null ? "v" : "") + (youTube != null ? "y" : "");
+        var sw = _services.Switches;
+        var video = _shieldsUp && s.BlockVideoAds;
+        // Each script runs only while its setting, the site's Shields and its remote switch allow it.
+        (string Key, string? Script)[] wanted =
+        [
+            ("v", video && sw.IsOn(RemoteSwitches.VideoAds) ? Services.VideoAdsScript.Value : null),
+            ("y", video && sw.IsOn(RemoteSwitches.YouTube) ? Services.YouTubeScript.Value : null),
+            ("c", _shieldsUp && s.BlockCookieBanners && sw.IsOn(RemoteSwitches.CookieBanners) ? Services.CookieBannersScript.Value : null),
+            ("f", _shieldsUp && s.FingerprintProtection && sw.IsOn(RemoteSwitches.Fingerprint) ? Services.FingerprintScript.Value : null),
+        ];
+        var state = string.Concat(wanted.Where(w => w.Script != null).Select(w => w.Key));
         if (state == _scriptsState) return;
         _scriptsState = state;
         try
         {
             foreach (var id in _scriptIds) core.RemoveScriptToExecuteOnDocumentCreated(id);
             _scriptIds.Clear();
-            if (general != null) _scriptIds.Add(await core.AddScriptToExecuteOnDocumentCreatedAsync(general));
-            if (youTube != null) _scriptIds.Add(await core.AddScriptToExecuteOnDocumentCreatedAsync(youTube));
+            foreach (var (_, script) in wanted)
+                if (script != null) _scriptIds.Add(await core.AddScriptToExecuteOnDocumentCreatedAsync(script));
         }
         catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException)
         {
@@ -309,6 +364,7 @@ public sealed class BrowserTab
         {
             ShowOwn(sender, StartPage.NoHttpsHtml(http));
         }
+        if (e.IsSuccess && !IsPrivate && _pageHost != null) PageVisited?.Invoke(this);
         if (BlockedOnPage > 0)
         {
             _services.Settings.TotalBlocked += BlockedOnPage;

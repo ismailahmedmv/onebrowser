@@ -47,8 +47,15 @@ The Mac can't build it.
 - Block lists: bundled from `android/app/src/main/assets/`, then updated
   daily from the public onebrowser-lists repo (same files as Android), with the
   phishing list and remote switches.
-- Page scripts: `tools/pagescripts/video-ads.js` (every site) and `youtube.js`
-  (youtube.com only) for "Block video ads", copied in by the build script.
+- Page scripts, copied in by the build script: `tools/pagescripts/video-ads.js`
+  (every site) and `youtube.js` (youtube.com only) for "Block video ads",
+  `cookie-banners.js` (cookie pop-ups), `fingerprint.js` (seed made fresh each
+  launch) and Android's `reader.js` (Mozilla Readability) for reader view.
+- Bookmarks, history (90 days, 5,000 visits) and the last session's tabs are
+  in `library\` under the app's data folder (`OneBrowser.Core/Browsing/Library.cs`),
+  never synced; private tabs don't reach them. Closed tabs are kept in memory.
+- Find on page uses WebView2's find API with its own bar; the private-tab lock
+  uses Windows Hello (`UserConsentVerifierInterop`).
 
 ## Once a year
 

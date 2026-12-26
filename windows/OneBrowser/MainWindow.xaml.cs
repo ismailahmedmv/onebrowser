@@ -26,6 +26,7 @@ public sealed partial class MainWindow : Window
         AppWindow.SetIcon(Path.Combine(Services.AppFolder, "Assets", "OneBrowser.ico"));
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1280, 860));
         AddKeyboardShortcuts();
+        InitFeatures();
         services.Network.Changed += () => DispatcherQueue.TryEnqueue(ShowEngineProblem);
         AppWindow.Closing += (sender, e) =>
         {
@@ -40,6 +41,7 @@ public sealed partial class MainWindow : Window
 
     public async Task OpenFirstTabAsync(string? url)
     {
+        if (await RestoreSessionAsync(url)) return;
         await NewTabAsync(url, _services.Settings.AlwaysPrivate);
     }
 
@@ -65,6 +67,7 @@ public sealed partial class MainWindow : Window
         };
         tab.PopupBlocked += (t, u) => DispatcherQueue.TryEnqueue(() => ShowPopupBlocked(t, u));
         tab.FullScreenChanged += (_, full) => DispatcherQueue.TryEnqueue(() => SetFullScreen(full));
+        HookFeatures(tab);
         if (select) Tabs.SelectedItem = item;
         try
         {
@@ -136,6 +139,7 @@ public sealed partial class MainWindow : Window
         if (!_tabs.ContainsKey(item)) return;
         UpdateHeader(item, tab);
         if (tab == CurrentTab) UpdateToolbar();
+        SaveSessionSoon();
     }
 
     private void OnAddTabClick(TabView sender, object args) => _ = NewTabAsync(null, _services.Settings.AlwaysPrivate);
@@ -151,6 +155,7 @@ public sealed partial class MainWindow : Window
             return;
         }
         if (!_tabs.Remove(item, out var tab)) return;
+        RememberClosed(tab);
         var index = Tabs.TabItems.IndexOf(item);
         Tabs.TabItems.Remove(item);
         PageHost.Children.Remove(tab.View);
@@ -168,6 +173,8 @@ public sealed partial class MainWindow : Window
         PageHost.Children.Clear();
         var tab = CurrentTab;
         if (tab != null) PageHost.Children.Add(tab.View);
+        ShowLockIfNeeded(tab);
+        CloseFind();
         Notice.IsOpen = false;
         UpdateToolbar();
     }
@@ -188,6 +195,7 @@ public sealed partial class MainWindow : Window
         CountryText.Text = profile.Kind == ProfileKind.Tor ? "🧅" : profile.Flag;
         ToolTipService.SetToolTip(CountryButton, "Going out through " + profile.Name);
         Title = tab == null ? "One Browser" : $"{tab.Title} - One Browser";
+        UpdateFeatureButtons(tab);
     }
 
     private static bool IsOwnPage(string url) => url.Length == 0 || url == "about:blank" || url.StartsWith("data:", StringComparison.Ordinal);
@@ -327,6 +335,7 @@ public sealed partial class MainWindow : Window
             }
             MainMenu.Items.Add(move);
         }
+        AddFeatureMenuItems();
         MainMenu.Items.Add(new MenuFlyoutSeparator());
         Add("Tab groups…", "", async () => await GroupsDialog.ShowAsync(Content.XamlRoot, _services, RefreshHeaders));
         Add("Country profiles, Tor and DNS…", "", async () => { await NetworkDialog.ShowAsync(Content.XamlRoot, _services); RefreshHeaders(); });
@@ -450,6 +459,7 @@ public sealed partial class MainWindow : Window
         try
         {
             _services.Settings.Save();
+            SaveSessionNow();
             if (_services.Settings.ClearOnExit) await _services.Web.ClearAllAsync(NormalProfiles());
             foreach (var tab in _tabs.Values) tab.Close();
             await _services.Network.CloseAsync();

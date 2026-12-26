@@ -25,6 +25,10 @@ internal static class SettingsDialog
         panel.Children.Add(Ui.Toggle("Block pop-ups", s.BlockPopups, v => { s.BlockPopups = v; s.Save(); }));
         panel.Children.Add(Ui.Toggle("Remove tracking from links (utm_, fbclid and others)", s.CleanTrackingLinks, v => { s.CleanTrackingLinks = v; s.Save(); }));
         panel.Children.Add(Ui.Toggle("HTTPS Only", s.HttpsOnly, v => { s.HttpsOnly = v; s.Save(); }));
+        panel.Children.Add(Ui.Toggle("Block cookie pop-ups", s.BlockCookieBanners, v => { s.BlockCookieBanners = v; s.Save(); }));
+        panel.Children.Add(Ui.Note("Answers \"Accept cookies\" pop-ups with \"reject\" where it can, and hides the rest. Takes effect on the next page you open."));
+        panel.Children.Add(Ui.Toggle("Fingerprint protection", s.FingerprintProtection, v => { s.FingerprintProtection = v; s.Save(); }));
+        panel.Children.Add(Ui.Note("Gives sites less to recognise this PC by: pictures and sound that pages read back get tiny changes that differ between sites and sessions. A few sites may look slightly different."));
         panel.Children.Add(Ui.Toggle("Warn about dangerous sites", s.WarnDangerousSites, v => { s.WarnDangerousSites = v; s.Save(); }));
         panel.Children.Add(Ui.Note("Known phishing and malware sites show a warning first. The check happens on this computer against a list that updates daily; no addresses are sent anywhere."));
         panel.Children.Add(Ui.Toggle("Microsoft SmartScreen", s.SmartScreen, v => { s.SmartScreen = v; s.Save(); }));
@@ -46,6 +50,10 @@ internal static class SettingsDialog
             clear.Content = complete ? "Cleared" : "Cleared. The rest goes when One Browser next starts";
         };
         panel.Children.Add(clear);
+        panel.Children.Add(Ui.Toggle("Lock private tabs", s.LockPrivateTabs, v => { s.LockPrivateTabs = v; s.Save(); }));
+        panel.Children.Add(Ui.Note("Private tabs lock after 5 minutes in the background. Unlock with Windows Hello, your PIN or your Windows password."));
+        panel.Children.Add(Ui.Toggle("Restore tabs when One Browser starts", s.RestoreTabs, v => { s.RestoreTabs = v; s.Save(); }));
+        panel.Children.Add(Ui.Note("Normal tabs only; private tabs are never restored. When this is off, One Browser offers to restore them instead. Nothing is kept when \"clear when One Browser closes\" is on."));
         panel.Children.Add(Ui.Note("Private tabs never keep anything. Each private tab has its own cookies and storage, shared with no other tab."));
 
         if (CrashReporting.IsAvailable)
