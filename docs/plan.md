@@ -102,6 +102,10 @@ Take a line out when someone has tried it, and say here if it failed.
 - WebTunnel (built-in) works only if the Tor Project's built-in list has
   WebTunnel bridges. If it has none, the app says so. Nobody has checked this
   against the live list.
+- On iPhone, iPad and Mac, newer versions of WebKit may make some connections
+  outside a tab's proxy or Tor: looking up the names of linked sites ahead of
+  time (iOS 26.0), sign-in with passkeys that several sites share (iOS 18), and
+  WebTransport (iOS 26.4). Nobody has measured this yet.
 - On Mac, an HTML file opens without the pictures and styles beside it: the App
   Sandbox lets the app read only the file the person opened.
 - `core/` is an early Rust skeleton that nothing uses.

@@ -293,24 +293,23 @@ final class TorService {
         let geoipPath = Self.resource("geoip")?.deletingLastPathComponent().path ?? ""
         if case .ready = state {} else { state = .starting(progress: 0, summary: "Starting") }
         engineTorStarted = true
-        Task.detached { [weak self] in
-            var error: NSError?
-            // Starts tor, or applies the new options if it's running.
-            _ = OnecoreStartTor(torPath, dataPath, geoipPath, text, &error)
-            let port = OnecoreTorSocksPort()
-            let message = error?.localizedDescription
-            await MainActor.run {
-                guard let self else { return }
-                if let message {
-                    self.state = .failed(message)
-                    return
-                }
-                if port != self.socksPort {
-                    self.socksPort = port
-                    self.onSocksPortChange?(port)
-                }
-                self.watchEngineTor()
+        Task { [weak self] in
+            let (message, port) = await Task.detached { () -> (String?, Int) in
+                var error: NSError?
+                // Starts tor, or applies the new options if it's running.
+                _ = OnecoreStartTor(torPath, dataPath, geoipPath, text, &error)
+                return (error?.localizedDescription, OnecoreTorSocksPort())
+            }.value
+            guard let self else { return }
+            if let message {
+                self.state = .failed(message)
+                return
             }
+            if port != self.socksPort {
+                self.socksPort = port
+                self.onSocksPortChange?(port)
+            }
+            self.watchEngineTor()
         }
     }
 
