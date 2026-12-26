@@ -98,16 +98,16 @@ sentry {
 }
 
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2025.08.00")
+    val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
     implementation(composeBom)
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material:material-icons-extended")
-    implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.core:core-ktx:1.20.0")
     // WebView profiles keep each private tab's cookies and storage apart.
     implementation("androidx.webkit:webkit:1.12.1")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 
     // The network engine (netcore/, built by tools/build_netcore.sh) and Tor.
     implementation(files("libs/onecore.aar"))
@@ -116,12 +116,12 @@ dependencies {
 
     // Crash reports (settings/CrashReporting.kt), only when the user turns them on.
     // ndk catches crashes in the native code (network engine, Tor).
-    implementation("io.sentry:sentry-android-core:8.68.0")
-    implementation("io.sentry:sentry-android-ndk:8.68.0")
+    implementation("io.sentry:sentry-android-core:8.69.1")
+    implementation("io.sentry:sentry-android-ndk:8.69.1")
 
     // Unit tests run on the computer; Robolectric supplies Uri and SharedPreferences.
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.robolectric:robolectric:4.16")
+    testImplementation("org.robolectric:robolectric:4.18.1")
     testImplementation("androidx.test:core:1.6.1")
 
     // UI tests run on an emulator or a phone.
