@@ -27,7 +27,7 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
           cache: gradle
       # The app links the engine, which isn't in the repo. The runner has the
       # Android SDK and NDK; the script finds the newest NDK in ANDROID_HOME.

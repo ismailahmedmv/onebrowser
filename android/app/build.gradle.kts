@@ -1,12 +1,11 @@
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
 android {
     namespace = "app.privacybrowser"
-    compileSdk = 36
+    compileSdk = 37
     // Strips the native libraries and keeps their names for Google Play. Without
     // it, Gradle wants one exact version (tools/build.sh and GitHub set this).
     System.getenv("ANDROID_NDK_HOME")?.let { ndkPath = it }
@@ -79,20 +78,19 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
 }
 
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2025.08.00")
+    val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
     implementation(composeBom)
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material:material-icons-extended")
-    implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.core:core-ktx:1.20.0")
     // WebView profiles keep each private tab's cookies and storage apart.
     implementation("androidx.webkit:webkit:1.12.1")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 
     // The network engine (netcore/, built by tools/build_netcore.sh) and Tor.
     implementation(files("libs/onecore.aar"))
@@ -101,7 +99,7 @@ dependencies {
 
     // Unit tests run on the computer; Robolectric supplies Uri and SharedPreferences.
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.robolectric:robolectric:4.16")
+    testImplementation("org.robolectric:robolectric:4.18.1")
     testImplementation("androidx.test:core:1.6.1")
 
     // UI tests run on an emulator or a phone.
