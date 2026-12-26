@@ -25,7 +25,7 @@ android {
 
     // Open-source licenses and the privacy policy, shared with iOS (tools/build_licenses.py).
     sourceSets {
-        getByName("main") { assets.srcDir("../../legal/app") }
+        getByName("main") { assets.srcDirs("../../legal/app", "../../lists") }
     }
 
     testOptions {

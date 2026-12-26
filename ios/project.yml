@@ -32,6 +32,9 @@ targets:
         buildPhase: resources
       - path: ../legal/app/privacy-policy.md
         buildPhase: resources
+      # The keys the downloaded lists must be signed with, shared with every app.
+      - path: ../lists/list-keys.txt
+        buildPhase: resources
     dependencies:
       # The network engine (tools/build_netcore.sh), a static library.
       - framework: Frameworks/Onecore.xcframework
