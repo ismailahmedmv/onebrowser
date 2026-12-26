@@ -129,9 +129,11 @@ public sealed partial class MainWindow : Window
         var profile = _services.Network.EffectiveProfile(tab.CountryId, tab.GroupId);
         if (tab.CountryId != null || group?.ProfileId != null)
             panel.Children.Add(new TextBlock { Text = profile.Flag, FontSize = 12, VerticalAlignment = VerticalAlignment.Center });
-        panel.Children.Add(new TextBlock { Text = tab.IsLoading ? "Loading…" : tab.Title, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 180, VerticalAlignment = VerticalAlignment.Center });
+        var hidden = IsLockedTab(tab);
+        var title = hidden ? "Private tab" : tab.Title;
+        panel.Children.Add(new TextBlock { Text = hidden ? title : tab.IsLoading ? "Loading…" : title, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 180, VerticalAlignment = VerticalAlignment.Center });
         item.Header = panel;
-        var tip = tab.Title;
+        var tip = title;
         if (group != null) tip += " · " + group.Name;
         if (tab.IsPrivate) tip += " · Private";
         ToolTipService.SetToolTip(item, tip);
@@ -194,7 +196,12 @@ public sealed partial class MainWindow : Window
         BackButton.IsEnabled = core?.CanGoBack == true;
         ForwardButton.IsEnabled = core?.CanGoForward == true;
         ReloadIcon.Glyph = tab?.IsLoading == true ? "" : "";
-        if (tab != null && !ReferenceEquals(FocusManager.GetFocusedElement(Content.XamlRoot), AddressBox))
+        var locked = IsLockedTab(tab);
+        AddressBox.IsEnabled = !locked;
+        AddressBox.PlaceholderText = locked ? "Locked" : AddressPlaceholder;
+        if (locked)
+            AddressBox.Text = "";
+        else if (tab != null && !ReferenceEquals(FocusManager.GetFocusedElement(Content.XamlRoot), AddressBox))
             AddressBox.Text = IsOwnPage(tab.Url) ? "" : tab.Url;
         var shieldsUp = _services.Settings.BlockTrackers && _services.Settings.ShieldsUp(tab?.PageHost);
         ShieldIcon.Glyph = shieldsUp ? "" : "";
@@ -202,7 +209,7 @@ public sealed partial class MainWindow : Window
         var profile = tab == null ? _services.Network.Store.DefaultProfile : _services.Network.EffectiveProfile(tab.CountryId, tab.GroupId);
         CountryText.Text = profile.Kind == ProfileKind.Tor ? "🧅" : profile.Flag;
         ToolTipService.SetToolTip(CountryButton, "Going out through " + profile.Name);
-        Title = tab == null ? "One Browser" : $"{tab.Title} - One Browser";
+        Title = tab == null ? "One Browser" : locked ? "Private tab - One Browser" : $"{tab.Title} - One Browser";
         UpdateFeatureButtons(tab);
     }
 

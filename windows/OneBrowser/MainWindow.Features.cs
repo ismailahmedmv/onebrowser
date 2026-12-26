@@ -97,7 +97,7 @@ public sealed partial class MainWindow
     private void ToggleBookmark()
     {
         var tab = CurrentTab;
-        if (tab == null || tab.IsReader || !BrowsingLibrary.IsWebAddress(tab.Url)) return;
+        if (tab == null || tab.IsReader || IsLockedTab(tab) || !BrowsingLibrary.IsWebAddress(tab.Url)) return;
         _services.Library.ToggleBookmark(tab.Url, tab.Title);
     }
 
@@ -401,7 +401,7 @@ public sealed partial class MainWindow
     private async Task StartFindAsync()
     {
         var core = CurrentTab?.Core;
-        if (core == null || _findBox == null) return;
+        if (core == null || _findBox == null || IsLockedTab(CurrentTab)) return;
         if (!ReferenceEquals(core, _findCore))
         {
             if (_findCore != null)
@@ -464,7 +464,7 @@ public sealed partial class MainWindow
     private async Task ToggleReaderAsync()
     {
         var tab = CurrentTab;
-        if (tab == null) return;
+        if (tab == null || IsLockedTab(tab)) return;
         if (tab.IsReader)
         {
             tab.LeaveReader();
@@ -476,6 +476,7 @@ public sealed partial class MainWindow
 
     // Private-tab lock
 
+    private const string AddressPlaceholder = "Search or type an address";
     private static readonly TimeSpan LockAfter = TimeSpan.FromMinutes(5);
     private DateTimeOffset? _backgroundSince;
     private bool _locked;
@@ -494,11 +495,22 @@ public sealed partial class MainWindow
             Lock();
     }
 
+    /// <summary>A private tab while locked: its page, title and address are hidden.</summary>
+    private bool IsLockedTab(BrowserTab? tab) => _locked && tab?.IsPrivate == true;
+
     private void Lock()
     {
         _locked = true;
         foreach (var t in _tabs.Values.Where(t => t.IsPrivate)) t.SetHidden(true);
+        CloseFind();
+        RefreshAfterLockChange();
+    }
+
+    private void RefreshAfterLockChange()
+    {
+        foreach (var (item, t) in _tabs.Where(kv => kv.Value.IsPrivate).ToList()) UpdateHeader(item, t);
         ShowLockIfNeeded(CurrentTab);
+        UpdateToolbar();
     }
 
     private void ShowLockIfNeeded(BrowserTab? tab)
@@ -516,7 +528,7 @@ public sealed partial class MainWindow
         panel.Children.Add(new TextBlock { Text = "Private tabs are locked", Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"], HorizontalAlignment = HorizontalAlignment.Center });
         panel.Children.Add(new TextBlock
         {
-            Text = "They locked while One Browser was in the background. Unlock with Windows Hello, your PIN or your Windows password.",
+            Text = "They locked when One Browser was in the background for 5 minutes. Unlock with Windows Hello, your PIN or your Windows password.",
             TextWrapping = TextWrapping.Wrap,
             TextAlignment = TextAlignment.Center,
         });
@@ -528,9 +540,17 @@ public sealed partial class MainWindow
         {
             foreach (var item in _tabs.Where(kv => kv.Value.IsPrivate).Select(kv => kv.Key).ToList()) CloseTab(item);
             _locked = false;
-            ShowLockIfNeeded(CurrentTab);
+            RefreshAfterLockChange();
         };
         panel.Children.Add(closeAll);
+        panel.Children.Add(new TextBlock
+        {
+            Text = "Pages, titles and addresses of private tabs are hidden while locked. Normal tabs stay open.",
+            TextWrapping = TextWrapping.Wrap,
+            TextAlignment = TextAlignment.Center,
+            Opacity = 0.7,
+            FontSize = 12,
+        });
         var grid = new Grid { Background = (Brush)Application.Current.Resources["SolidBackgroundFillColorBaseBrush"] };
         grid.Children.Add(panel);
         return grid;
@@ -557,6 +577,6 @@ public sealed partial class MainWindow
         }
         _locked = false;
         foreach (var t in _tabs.Values.Where(t => t.IsPrivate)) t.SetHidden(false);
-        ShowLockIfNeeded(CurrentTab);
+        RefreshAfterLockChange();
     }
 }
