@@ -83,8 +83,6 @@ public sealed class Services
         _ = Task.Run(() => services.Phishing = PhishingList.Load(UpdatedListsFolder));
         // The window opens straight away; tabs wait for the engine (AppNetwork.Started).
         _ = network.StartAsync(EngineExe, TorFolder, DataFolder);
-        // Reports go out through the engine like everything else, so it starts once the engine is up.
-        CrashReporting.Apply(settings.SendCrashReports, network);
         // Due once a day; checked now and every few hours, for people who leave the app open.
         services._listTimer = new Timer(_ => _ = services.UpdateListsAsync(), null, TimeSpan.Zero, TimeSpan.FromHours(4));
         return Task.FromResult(services);

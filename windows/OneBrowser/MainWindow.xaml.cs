@@ -66,6 +66,11 @@ public sealed partial class MainWindow : Window
                 asWindowFor: e, openerProfile: t.ProfileName, opener: t).ContinueWith(_ => DispatcherQueue.TryEnqueue(deferral.Complete));
         };
         tab.PopupBlocked += (t, u) => DispatcherQueue.TryEnqueue(() => ShowPopupBlocked(t, u));
+        tab.OtherAppWanted += (t, e) =>
+        {
+            var uri = e.Uri;
+            DispatcherQueue.TryEnqueue(async () => await AskOtherAppAsync(t, uri));
+        };
         tab.FullScreenChanged += (_, full) => DispatcherQueue.TryEnqueue(() => SetFullScreen(full));
         HookFeatures(tab);
         if (select) Tabs.SelectedItem = item;
@@ -362,6 +367,42 @@ public sealed partial class MainWindow : Window
     }
 
     // Notices
+
+    private bool _askingOtherApp;
+
+    /// <summary>Asks before a private or Tor tab hands a link to another app.</summary>
+    private async Task AskOtherAppAsync(BrowserTab tab, string uri)
+    {
+        if (_askingOtherApp || !Uri.TryCreate(uri, UriKind.Absolute, out var parsed)) return;
+        _askingOtherApp = true;
+        try
+        {
+            var what = tab.IsPrivate ? "a private tab" : "a Tor tab";
+            var dialog = new ContentDialog
+            {
+                XamlRoot = Content.XamlRoot,
+                Title = "Open another app?",
+                Content = new TextBlock
+                {
+                    TextWrapping = TextWrapping.Wrap,
+                    Text = $"This page in {what} wants to open a \"{parsed.Scheme}:\" link in another app. That app goes online directly, not through {(tab.IsPrivate ? "this tab's settings" : "Tor")}, and can reveal your real address.",
+                },
+                PrimaryButtonText = "Open app",
+                CloseButtonText = "Cancel",
+                DefaultButton = ContentDialogButton.Close,
+            };
+            if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+                await Windows.System.Launcher.LaunchUriAsync(parsed);
+        }
+        catch (Exception e)
+        {
+            _services.LogError(e);
+        }
+        finally
+        {
+            _askingOtherApp = false;
+        }
+    }
 
     private void ShowPopupBlocked(BrowserTab tab, string url)
     {

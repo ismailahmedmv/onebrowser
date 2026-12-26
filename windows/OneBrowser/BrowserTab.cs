@@ -74,6 +74,14 @@ public sealed class BrowserTab
     public event Action<BrowserTab, CoreWebView2NewWindowRequestedEventArgs>? NewWindowWanted;
     /// <summary>A pop-up was stopped; the address is what it wanted to open.</summary>
     public event Action<BrowserTab, string>? PopupBlocked;
+    /// <summary>
+    /// A private or Tor tab's page wants to open another app. The handler
+    /// asks, and opens the address itself if allowed (WebView2 is told not to).
+    /// </summary>
+    public event Action<BrowserTab, CoreWebView2LaunchingExternalUriSchemeEventArgs>? OtherAppWanted;
+
+    /// <summary>A private tab, or one that goes out through Tor: another app would skip that.</summary>
+    public bool IsSensitive => IsPrivate || _services.Network.EffectiveProfile(CountryId, GroupId).Id == OneBrowser.Core.Network.CountryProfile.TorId;
     public event Action<BrowserTab, bool>? FullScreenChanged;
     /// <summary>A web page finished loading, or its title arrived: for history (normal tabs only).</summary>
     public event Action<BrowserTab>? PageVisited;
@@ -120,6 +128,7 @@ public sealed class BrowserTab
         core.NavigationCompleted += OnNavigationCompleted;
         core.DOMContentLoaded += OnDomContentLoaded;
         core.NewWindowRequested += OnNewWindowRequested;
+        core.LaunchingExternalUriScheme += OnLaunchingExternalUriScheme;
         core.DocumentTitleChanged += (_, _) =>
         {
             Title = Clean(core.DocumentTitle, Url);
@@ -433,6 +442,14 @@ public sealed class BrowserTab
         {
             Open(message["open:".Length..]);
         }
+    }
+
+    private void OnLaunchingExternalUriScheme(CoreWebView2 sender, CoreWebView2LaunchingExternalUriSchemeEventArgs e)
+    {
+        // Other tabs get WebView2's own "open this app?" prompt.
+        if (!_services.Settings.AskBeforeOtherApps || !IsSensitive || OtherAppWanted == null) return;
+        e.Cancel = true;
+        OtherAppWanted(this, e);
     }
 
     private async void OnDomContentLoaded(CoreWebView2 sender, CoreWebView2DOMContentLoadedEventArgs e)
