@@ -6,13 +6,11 @@ import Observation
 @Observable
 final class AppNetwork {
     let profiles: ProfileStore
-    let engine: NetworkEngine
-    let tor: TorService
+    let engine = NetworkEngine()
+    let tor = TorService()
 
-    init(profiles: ProfileStore, engine: NetworkEngine = NetworkEngine(), tor: TorService = TorService()) {
+    init(profiles: ProfileStore) {
         self.profiles = profiles
-        self.engine = engine
-        self.tor = tor
         tor.onSocksPortChange = { [weak self] _ in self?.applyEngine() }
     }
 

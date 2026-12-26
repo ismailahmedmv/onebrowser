@@ -73,10 +73,10 @@
     "text": "tor-android.txt"
   },
   {
-    "name": "jtorctl",
+    "name": "jtorctl (part of tor-android)",
     "versionFrom": [
       "android/app/build.gradle.kts",
-      "info\\.guardianproject:jtorctl:([\\d.]+)"
+      "info\\.guardianproject:tor-android:([\\d.]+)"
     ],
     "license": "BSD-3-Clause",
     "url": "https://github.com/guardianproject/jtorctl",

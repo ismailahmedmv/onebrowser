@@ -5,7 +5,8 @@ plugins {
 
 android {
     namespace = "app.privacybrowser"
-    compileSdk = 37
+    // 37.1, because the newest Compose asks for it.
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
     // Strips the native libraries and keeps their names for Google Play. Without
     // it, Gradle wants one exact version (tools/build.sh and GitHub set this).
     System.getenv("ANDROID_NDK_HOME")?.let { ndkPath = it }
@@ -95,7 +96,6 @@ dependencies {
     // The network engine (netcore/, built by tools/build_netcore.sh) and Tor.
     implementation(files("libs/onecore.aar"))
     implementation("info.guardianproject:tor-android:0.4.9.18.1")
-    implementation("info.guardianproject:jtorctl:0.4.5.7")
 
     // Unit tests run on the computer; Robolectric supplies Uri and SharedPreferences.
     testImplementation("junit:junit:4.13.2")

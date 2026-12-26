@@ -66,8 +66,8 @@
    "text": "ead918e4ca90"
   },
   {
-   "name": "jtorctl",
-   "version": "0.4.5.7",
+   "name": "jtorctl (part of tor-android)",
+   "version": "0.4.9.18.1",
    "license": "BSD-3-Clause",
    "url": "https://github.com/guardianproject/jtorctl",
    "platforms": [
