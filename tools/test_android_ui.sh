@@ -35,5 +35,5 @@ done
 RESULT=0
 (cd android && ./gradlew --no-daemon :app:connectedDebugAndroidTest) || RESULT=$?
 # A crash in the app itself, if there was one.
-"$ADB" logcat -d -b crash | tail -n 60
+"$ADB" logcat -d -b crash | tail -n 60 || true
 exit "$RESULT"

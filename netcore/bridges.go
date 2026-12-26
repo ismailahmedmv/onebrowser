@@ -9,6 +9,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -151,9 +153,23 @@ func (b *bridgeRunner) accept(l *pt.SocksListener, f base.ClientFactory, dial ba
 // would then wait before it tries again. A new try has a new greeting.
 func dialBridge(f base.ClientFactory, target string, dial base.DialFunc, args any) (net.Conn, error) {
 	for try := 1; ; try++ {
-		c, err := f.Dial("tcp", target, dial, args)
-		if err == nil || try == 5 || !strings.Contains(err.Error(), "unsupported curve") {
+		// The library leaves its connection open when the greeting fails.
+		var opened []net.Conn
+		c, err := f.Dial("tcp", target, func(network, address string) (net.Conn, error) {
+			c, err := dial(network, address)
+			if err == nil {
+				opened = append(opened, c)
+			}
 			return c, err
+		}, args)
+		if err == nil {
+			return c, nil
+		}
+		for _, c := range opened {
+			c.Close()
+		}
+		if try == 5 || !strings.Contains(err.Error(), "unsupported curve") {
+			return nil, err
 		}
 	}
 }
@@ -181,10 +197,23 @@ var moatAPI = "https://bridges.torproject.org/moat/circumvention"
 // The list can hold types the engine doesn't run; the apps pick by type.
 // The app keeps a bundled copy for when this site is blocked.
 func BuiltinBridges() (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	return builtinBridges(providerClient, 20*time.Second)
+}
+
+// BuiltinBridgesThroughTor asks the same over Tor, by its SOCKS port. The apps
+// use this when they ask by themselves, because asking openly would show the
+// network that this person uses bridges.
+func BuiltinBridgesThroughTor(socksPort int) (string, error) {
+	tor := &url.URL{Scheme: "socks5h", User: url.UserPassword("bridges", "x"), Host: net.JoinHostPort("127.0.0.1", strconv.Itoa(socksPort))}
+	t := &http.Transport{Proxy: http.ProxyURL(tor), DisableKeepAlives: true}
+	return builtinBridges(&http.Client{Transport: t}, time.Minute)
+}
+
+func builtinBridges(client *http.Client, timeout time.Duration) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	var out map[string][]string
-	if err := moatPost(ctx, "/builtin", map[string]any{}, &out); err != nil {
+	if err := moatPost(ctx, client, "/builtin", map[string]any{}, &out); err != nil {
 		return "", err
 	}
 	if len(out) == 0 {
@@ -217,7 +246,7 @@ func RecommendedBridges(country string) (string, error) {
 			Detail string `json:"detail"`
 		} `json:"errors"`
 	}
-	if err := moatPost(ctx, "/settings", req, &resp); err != nil {
+	if err := moatPost(ctx, providerClient, "/settings", req, &resp); err != nil {
 		return "", err
 	}
 	if len(resp.Errors) > 0 {
@@ -231,14 +260,14 @@ func RecommendedBridges(country string) (string, error) {
 	return string(b), nil
 }
 
-func moatPost(ctx context.Context, path string, body any, out any) error {
+func moatPost(ctx context.Context, client *http.Client, path string, body any, out any) error {
 	data, _ := json.Marshal(body)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, moatAPI+path, bytes.NewReader(data))
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/vnd.api+json")
-	resp, err := providerClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("couldn't reach the Tor Project: %w", err)
 	}

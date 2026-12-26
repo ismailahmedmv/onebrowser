@@ -408,6 +408,7 @@ class TabManager(
 
     /** Opens what the user typed: a web address, or a search. */
     fun open(input: String, tab: BrowserTab) {
+        tab.appsRefused.clear()
         // Nothing loads until WebViews go through the network engine.
         AddressParser.urlFor(input, settings.searchEngine)?.let { whenReady { load(tab, it) } }
     }

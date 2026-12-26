@@ -43,6 +43,8 @@ class TorManager(private val context: Context) {
     var problem by mutableStateOf<String?>(null)
 
     var onSocksPortChange: ((Int) -> Unit)? = null
+    /** Tor has connected. */
+    var onReady: (() -> Unit)? = null
 
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
@@ -170,6 +172,7 @@ class TorManager(private val context: Context) {
         main.post {
             if (state is State.Off) return@post
             state = if (progress >= 100) State.Ready else State.Starting(progress, summary)
+            if (progress >= 100) onReady?.invoke()
         }
     }
 

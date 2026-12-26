@@ -1,7 +1,6 @@
 package app.privacybrowser
 
 import android.content.Context
-import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import app.privacybrowser.browser.DesktopMode
 import app.privacybrowser.network.AppNetwork
@@ -28,7 +27,6 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** Stands in for the Android Keystore, which Robolectric doesn't have. */
@@ -246,39 +244,39 @@ class CountryProfilesTest {
         assertEquals(own.ifEmpty { listOf(bridge(3)) }, network.bridgeLines())
     }
 
-    /** How often Tor was moved to other bridges. */
-    private var moved = 0
-
-    /** What a launch does about bridges. Returns how often it asked for them. */
-    private fun launch(answer: () -> String): Int {
-        var asked = 0
-        AppNetwork(context, store, fetchBridges = { asked++; answer() }).refreshBridgesIfDue { moved++ }
+    /** Tor connects, on this port. Returns how often the app asked for bridges. */
+    private fun connected(answer: () -> String): Int {
+        val ports = mutableListOf<Int?>()
+        AppNetwork(context, store, fetchBridges = { ports += it; answer() }).refreshBridgesIfDue(9150)
         Thread.getAllStackTraces().keys.filter { it.name == "onebrowser-bridges" }.forEach { it.join(5_000) }
-        shadowOf(Looper.getMainLooper()).idle()
-        return asked
+        assertTrue("only over Tor", ports.all { it == 9150 })
+        return ports.size
     }
 
     @Test fun builtInBridgesRefreshOnceADayWhileInUse() {
-        assertEquals("Tor is off", 0, launch { list(3) })
+        assertEquals("Tor is off", 0, connected { list(3) })
         store.torEnabled = true
-        assertEquals("no bridges", 0, launch { list(3) })
+        assertEquals("no bridges", 0, connected { list(3) })
         store.bridgeMode = BridgeMode.Custom
-        assertEquals("their own", 0, launch { list(3) })
+        assertEquals("their own", 0, connected { list(3) })
         store.bridgeMode = BridgeMode.Snowflake
-        assertEquals(1, launch { list(3) })
+        assertEquals(1, connected { list(3) })
         assertEquals(list(3), store.fetchedBridges)
-        assertEquals(1, moved)
-        assertEquals("not twice a day", 0, launch { list(4) })
+        assertEquals("not twice a day", 0, connected { list(4) })
         store.bridgesAskedAt -= 86_400_000
-        assertEquals(1, launch { error("offline") })
+        assertEquals(1, connected { error("offline") })
         assertEquals("the old ones stay", list(3), store.fetchedBridges)
-        assertEquals("also after no answer", 0, launch { list(4) })
-        store.bridgesAskedAt -= 86_400_000
-        assertEquals(1, launch { list(3) })
-        assertEquals("the same ones again", 1, moved)
+        assertEquals("also after no answer", 0, connected { list(4) })
         store.bridgesAskedAt = System.currentTimeMillis() + 90 * 86_400_000L
-        assertEquals("the clock was wrong", 1, launch { list(4) })
-        assertEquals(2, moved)
+        assertEquals("the clock was wrong", 1, connected { list(4) })
+        assertEquals(list(4), store.fetchedBridges)
+    }
+
+    @Test fun nothingIsAskedBeforeTorConnects() {
+        store.torEnabled = true
+        store.bridgeMode = BridgeMode.Snowflake
+        AppNetwork(context, store, fetchBridges = { error("asked") }).keepBridgesFresh()
+        assertEquals(0L, store.bridgesAskedAt)
     }
 
     @Test fun groupsAreSavedAndBecomeEngineAliases() {
