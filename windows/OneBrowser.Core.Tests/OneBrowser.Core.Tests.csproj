@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The only test dependency: Microsoft's MSTest (adapter, framework and runner). -->
+    <PackageReference Include="MSTest" Version="4.5.3" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\OneBrowser.Core\OneBrowser.Core.csproj" />
+  </ItemGroup>
+</Project>

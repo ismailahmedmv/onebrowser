@@ -1,0 +1,38 @@
+name: Android build
+
+# Runs only when started by hand (Actions tab > Android build > Run workflow),
+# so it never uses Actions minutes by itself.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: netcore/go.mod
+          cache-dependency-path: netcore/go.sum
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
+      # The app links the engine, which isn't in the repo. The runner has the
+      # Android SDK and NDK; the script finds the newest NDK in ANDROID_HOME.
+      - name: Network engine for Android
+        run: tools/build_netcore.sh android
+      - name: Tor country files and built-in bridges
+        run: tools/fetch_tor_assets.sh --missing
+      - name: Build debug APK
+        working-directory: android
+        run: ./gradlew --no-daemon :app:assembleDebug
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: one-browser-debug-apk
+          path: android/app/build/outputs/apk/debug/*.apk

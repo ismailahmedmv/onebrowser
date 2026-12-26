@@ -1,0 +1,20 @@
+# detekt settings for tools/release/check.sh: look for likely bugs, not style.
+# Built on detekt's defaults (--build-upon-default-config); the rule sets
+# below are about taste and are switched off so real problems stand out.
+complexity:
+  active: false
+style:
+  active: false
+naming:
+  active: false
+comments:
+  active: false
+exceptions:
+  # runCatching and catch (e: Exception) are used on purpose around WebView
+  # and network calls, which can throw almost anything.
+  TooGenericExceptionCaught:
+    active: false
+  SwallowedException:
+    active: false
+  TooGenericExceptionThrown:
+    active: false

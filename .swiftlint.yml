@@ -1,0 +1,25 @@
+# SwiftLint settings for tools/release/check.sh. SwiftLint's defaults,
+# less the rules about length and naming taste, so what's left points at
+# likely bugs. Errors stop the release check; warnings are listed.
+included:
+  - ios
+excluded:
+  - ios/Frameworks
+  - ios/PrivacyBrowser.xcodeproj
+disabled_rules:
+  - line_length
+  - identifier_name
+  - trailing_comma
+  - file_length
+  - type_body_length
+  - function_body_length
+  - cyclomatic_complexity
+  - nesting
+  - large_tuple
+  - function_parameter_count
+  - todo
+opt_in_rules:
+  - weak_delegate
+  - unowned_variable_capture
+force_cast: warning
+force_try: warning

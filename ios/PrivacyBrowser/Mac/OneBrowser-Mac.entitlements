@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- The Mac App Store requires the App Sandbox. -->
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+	<!-- Web pages, and the user's own proxies and servers. -->
+	<key>com.apple.security.network.client</key>
+	<true/>
+	<!-- The network engine listens on 127.0.0.1 for the app's own web views. -->
+	<key>com.apple.security.network.server</key>
+	<true/>
+	<!-- Downloads are saved straight to ~/Downloads. -->
+	<key>com.apple.security.files.downloads.read-write</key>
+	<true/>
+	<!-- Files the user picks to upload to a website. -->
+	<key>com.apple.security.files.user-selected.read-only</key>
+	<true/>
+	<!-- Only when a website asks and the user allows it. -->
+	<key>com.apple.security.device.camera</key>
+	<true/>
+	<key>com.apple.security.device.audio-input</key>
+	<true/>
+	<key>com.apple.security.personal-information.location</key>
+	<true/>
+</dict>
+</plist>

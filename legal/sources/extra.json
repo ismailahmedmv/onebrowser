@@ -1,0 +1,228 @@
+[
+  {
+    "name": "EasyList and EasyPrivacy",
+    "license": "CC BY-SA 3.0",
+    "url": "https://easylist.to/",
+    "platforms": [
+      "ios",
+      "android",
+      "windows"
+    ],
+    "text": "easylist.txt"
+  },
+  {
+    "name": "Phishing.Database",
+    "license": "MIT",
+    "url": "https://github.com/Phishing-Database/Phishing.Database",
+    "platforms": [
+      "ios",
+      "android",
+      "windows"
+    ],
+    "text": "phishing-database.txt"
+  },
+  {
+    "name": "Readability.js (Mozilla)",
+    "versionFrom": [
+      "tools/reader/update_reader.sh",
+      "(?m)^VERSION=([\\d.]+)$"
+    ],
+    "license": "Apache-2.0",
+    "url": "https://github.com/mozilla/readability",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "text": "apache-2.0.txt"
+  },
+  {
+    "name": "Tor",
+    "license": "BSD-3-Clause",
+    "url": "https://www.torproject.org/",
+    "platforms": [
+      "ios",
+      "android",
+      "windows"
+    ],
+    "text": "tor.txt"
+  },
+  {
+    "name": "Tor.framework",
+    "versionFrom": [
+      "ios/project.yml",
+      "iCepa/Tor\\.framework\\s+(?:from|exactVersion): \\\"([\\d.]+)\\\""
+    ],
+    "license": "MIT",
+    "url": "https://github.com/iCepa/Tor.framework",
+    "platforms": [
+      "ios"
+    ],
+    "text": "tor-framework.txt"
+  },
+  {
+    "name": "tor-android",
+    "versionFrom": [
+      "android/app/build.gradle.kts",
+      "info\\.guardianproject:tor-android:([\\d.]+)"
+    ],
+    "license": "BSD-3-Clause",
+    "url": "https://github.com/guardianproject/tor-android",
+    "platforms": [
+      "android"
+    ],
+    "text": "tor-android.txt"
+  },
+  {
+    "name": "jtorctl",
+    "versionFrom": [
+      "android/app/build.gradle.kts",
+      "info\\.guardianproject:jtorctl:([\\d.]+)"
+    ],
+    "license": "BSD-3-Clause",
+    "url": "https://github.com/guardianproject/jtorctl",
+    "platforms": [
+      "android"
+    ],
+    "text": "jtorctl.txt"
+  },
+  {
+    "name": "OpenSSL (part of Tor)",
+    "license": "Apache-2.0",
+    "url": "https://www.openssl.org/",
+    "platforms": [
+      "ios",
+      "android",
+      "windows"
+    ],
+    "text": "openssl.txt"
+  },
+  {
+    "name": "Libevent (part of Tor)",
+    "license": "BSD-3-Clause",
+    "url": "https://libevent.org/",
+    "platforms": [
+      "ios",
+      "android",
+      "windows"
+    ],
+    "text": "libevent.txt"
+  },
+  {
+    "name": "XZ Utils liblzma (part of Tor)",
+    "license": "0BSD",
+    "url": "https://tukaani.org/xz/",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "text": "xz.txt"
+  },
+  {
+    "name": "Zstandard (part of Tor)",
+    "license": "BSD-3-Clause",
+    "url": "https://facebook.github.io/zstd/",
+    "platforms": [
+      "android"
+    ],
+    "text": "zstd.txt"
+  },
+  {
+    "name": "IPFire Location database",
+    "license": "CC BY-SA 4.0",
+    "url": "https://location.ipfire.org/",
+    "platforms": [
+      "ios",
+      "android",
+      "windows"
+    ],
+    "text": "ipfire-location.txt"
+  },
+  {
+    "name": "Android Jetpack (AndroidX, Jetpack Compose, WebKit)",
+    "license": "Apache-2.0",
+    "url": "https://developer.android.com/jetpack",
+    "platforms": [
+      "android"
+    ],
+    "text": "apache-2.0.txt"
+  },
+  {
+    "name": "Kotlin and kotlinx.coroutines",
+    "license": "Apache-2.0",
+    "url": "https://kotlinlang.org/",
+    "platforms": [
+      "android"
+    ],
+    "text": "apache-2.0.txt"
+  },
+  {
+    "name": "Sentry SDK for Apple platforms (crash reports, only if turned on)",
+    "versionFrom": [
+      "ios/project.yml",
+      "getsentry/sentry-cocoa\\s+(?:from|exactVersion): \\\"([\\d.]+)\\\""
+    ],
+    "license": "MIT",
+    "url": "https://github.com/getsentry/sentry-cocoa",
+    "platforms": [
+      "ios"
+    ],
+    "text": "sentry-cocoa.txt"
+  },
+  {
+    "name": "Sentry SDK for Android (crash reports, only if turned on)",
+    "versionFrom": [
+      "android/app/build.gradle.kts",
+      "io\\.sentry:sentry-android-core:([\\d.]+)"
+    ],
+    "license": "MIT",
+    "url": "https://github.com/getsentry/sentry-java",
+    "platforms": [
+      "android"
+    ],
+    "text": "sentry-java.txt"
+  },
+  {
+    "name": "Sentry SDK for .NET (crash reports, only if turned on)",
+    "versionFrom": [
+      "windows/OneBrowser/OneBrowser.csproj",
+      "Include=\\\"Sentry\\\" Version=\\\"([\\d.]+)\\\""
+    ],
+    "license": "MIT",
+    "url": "https://github.com/getsentry/sentry-dotnet",
+    "platforms": [
+      "windows"
+    ],
+    "text": "sentry-dotnet.txt"
+  },
+  {
+    "name": ".NET runtime",
+    "license": "MIT",
+    "url": "https://github.com/dotnet/runtime",
+    "platforms": [
+      "windows"
+    ],
+    "text": "dotnet.txt"
+  },
+  {
+    "name": "Windows App SDK (WinUI 3)",
+    "versionFrom": [
+      "windows/OneBrowser/OneBrowser.csproj",
+      "Include=\\\"Microsoft\\.WindowsAppSDK\\\" Version=\\\"([\\d.]+)\\\""
+    ],
+    "license": "Microsoft Software License Terms",
+    "url": "https://github.com/microsoft/WindowsAppSDK",
+    "platforms": [
+      "windows"
+    ],
+    "text": "windows-app-sdk.txt"
+  },
+  {
+    "name": "Microsoft Edge WebView2 SDK",
+    "license": "BSD-3-Clause",
+    "url": "https://developer.microsoft.com/microsoft-edge/webview2/",
+    "platforms": [
+      "windows"
+    ],
+    "text": "webview2.txt"
+  }
+]

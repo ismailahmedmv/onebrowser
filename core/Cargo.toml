@@ -1,0 +1,12 @@
+[package]
+name = "privacy_core"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["lib", "staticlib", "cdylib"]
+
+# Dependencies (adblock-rust, Arti, a DNS-over-HTTPS client, bindings) are added
+# once v1 is approved and each licence is checked.
+[dependencies]

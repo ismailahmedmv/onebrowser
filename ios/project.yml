@@ -1,0 +1,144 @@
+name: PrivacyBrowser
+options:
+  bundleIdPrefix: app.onebrowser
+  deploymentTarget:
+    iOS: "17.0"
+packages:
+  # Tor itself; the bridge transports are in the Onecore engine. The Swift
+  # package starts at 409.15.2 (older versions are CocoaPods only) and calls
+  # its product CTor. Its README asks for Xcode 27 or later.
+  Tor:
+    url: https://github.com/iCepa/Tor.framework
+    from: "409.18.1"
+  # Crash reports, only when the user turns them on (Settings/CrashReporting.swift).
+  Sentry:
+    url: https://github.com/getsentry/sentry-cocoa
+    exactVersion: "9.37.0"
+targets:
+  PrivacyBrowser:
+    type: application
+    platform: iOS
+    sources:
+      - path: PrivacyBrowser
+        excludes:
+          - "Resources/Tor"
+          - "Info.plist"
+      # GeoIP files for Tor's exit country, kept as a folder (tools/fetch_tor_assets.sh).
+      - path: PrivacyBrowser/Resources/Tor
+        type: folder
+        optional: true
+      # Open-source licenses and the privacy policy, shared with Android (tools/build_licenses.py).
+      - path: ../legal/app/licenses.json
+        buildPhase: resources
+      - path: ../legal/app/privacy-policy.md
+        buildPhase: resources
+    dependencies:
+      # The network engine (tools/build_netcore.sh), a static library.
+      - framework: Frameworks/Onecore.xcframework
+        embed: false
+      - sdk: libresolv.tbd
+      # Tor.framework has no Mac Catalyst build. On Mac the network engine
+      # runs the Tor Project's tor instead ("Bundle tor" below).
+      - package: Tor
+        product: CTor
+        platformFilter: iOS
+      - package: Sentry
+        product: Sentry
+    postCompileScripts:
+      # Mac only: copies tor into the app and signs it for the sandbox.
+      - name: Bundle tor (Mac)
+        script: '"$SRCROOT/../tools/bundle_tor_mac.sh"'
+        basedOnDependencyAnalysis: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.onebrowser
+        DEVELOPMENT_TEAM: 28N8SZTF84
+        CODE_SIGN_STYLE: Automatic
+        MARKETING_VERSION: "0.2.0"
+        CURRENT_PROJECT_VERSION: "3"
+        # Xcode adds the INFOPLIST_KEY_ values below to this file, which holds
+        # the one that has no such setting: web pages may use http ("Continue
+        # to Site" when HTTPS Only is on). The app's own requests may not.
+        INFOPLIST_FILE: PrivacyBrowser/Info.plist
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: "One Browser"
+        INFOPLIST_KEY_NSCameraUsageDescription: "A website you're using wants the camera, for example to take a photo to upload or for a video call."
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "A website you're using wants the microphone, for example for a call or a voice search."
+        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "A website you're using asked for your location. One Browser only shares it when you allow that site."
+        INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: "Lets you save images from websites to your photos."
+        INFOPLIST_KEY_NSFaceIDUsageDescription: "Face ID keeps your private tabs locked when you leave One Browser."
+        INFOPLIST_KEY_UIFileSharingEnabled: YES
+        INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        SWIFT_VERSION: "5.0"
+        # iPhone, iPad and Mac (Mac Catalyst, "Optimize Interface for Mac").
+        TARGETED_DEVICE_FAMILY: "1,2,6"
+        SUPPORTS_MACCATALYST: YES
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+        # Same bundle ID on Mac, so it's one App Store app (universal purchase).
+        DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER: NO
+        # Apple silicon only: macOS 26 is the last release for Intel Macs.
+        "ARCHS[sdk=macosx*]": arm64
+        "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]": PrivacyBrowser/Mac/OneBrowser-Mac.entitlements
+        # Tor.framework on iPhone and iPad; the engine runs tor on Mac.
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS[sdk=iphoneos*]": "$(inherited) TOR"
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS[sdk=iphonesimulator*]": "$(inherited) TOR"
+        # The Bundle tor step reads files outside the project folder.
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        # Symbol files, so crash reports show file names and line numbers.
+        DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
+        # Several windows on iPad and Mac.
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  PrivacyBrowserTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [PrivacyBrowserTests]
+    dependencies:
+      - target: PrivacyBrowser
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.onebrowser.tests
+        SUPPORTS_MACCATALYST: YES
+        "ARCHS[sdk=macosx*]": arm64
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS[sdk=iphoneos*]": "$(inherited) TOR"
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS[sdk=iphonesimulator*]": "$(inherited) TOR"
+        DEVELOPMENT_TEAM: 28N8SZTF84
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/PrivacyBrowser.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/PrivacyBrowser"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+  PrivacyBrowserUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [PrivacyBrowserUITests]
+    dependencies:
+      - target: PrivacyBrowser
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.onebrowser.uitests
+        SUPPORTS_MACCATALYST: YES
+        "ARCHS[sdk=macosx*]": arm64
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS[sdk=iphoneos*]": "$(inherited) TOR"
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS[sdk=iphonesimulator*]": "$(inherited) TOR"
+        DEVELOPMENT_TEAM: 28N8SZTF84
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
+        TEST_TARGET_NAME: PrivacyBrowser
+schemes:
+  PrivacyBrowser:
+    build:
+      targets:
+        PrivacyBrowser: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - PrivacyBrowserTests
+        - PrivacyBrowserUITests
+    archive:
+      config: Release

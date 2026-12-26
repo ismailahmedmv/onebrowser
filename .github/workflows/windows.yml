@@ -1,0 +1,65 @@
+name: Windows build
+
+# Builds and tests One Browser for Windows on GitHub's Windows runner (the
+# Mac can't build it). Runs only when started by hand (Actions tab > Windows
+# build > Run workflow): Windows minutes count twice against the Actions
+# budget. Start it only when a Windows build is needed.
+on:
+  workflow_dispatch:
+    inputs:
+      screenshots:
+        description: Also take Microsoft Store screenshots
+        type: boolean
+        default: false
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: netcore/go.mod
+          cache-dependency-path: netcore/go.sum
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: windows/global.json
+      - name: Build and test
+        shell: pwsh
+        run: ./tools/build_windows.ps1 -Arch x64
+      - name: Start the app and take a screenshot
+        shell: pwsh
+        run: ./tools/smoke_windows.ps1
+      - name: Take Microsoft Store screenshots
+        if: inputs.screenshots
+        shell: pwsh
+        run: ./tools/store_screenshots_windows.ps1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: inputs.screenshots
+        with:
+          name: store-screenshots
+          path: windows/out/store-screenshots/*.png
+          retention-days: 14
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: smoke-screenshot
+          path: windows/out/smoke.png
+          if-no-files-found: ignore
+          retention-days: 7
+      # The builds are large (about 350 MB with the .NET runtime), and private
+      # repos get 500 MB of artifact storage, so keep them only briefly.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: one-browser-windows-x64
+          path: |
+            windows/out/OneBrowser-win-x64.zip
+            windows/out/msix/**/*.msixupload
+            windows/out/msix/**/*.msix
+          if-no-files-found: warn
+          retention-days: 7

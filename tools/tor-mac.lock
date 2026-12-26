@@ -1,0 +1,7 @@
+# Tor for the Mac app: the Tor Project's Tor Expert Bundle.
+# To update: tools/fetch_tor_mac.sh --update   (or: --update 16.0.4)
+# It checks the Tor Project's signature, writes the version and hash here, and
+# every later fetch accepts only that file. Commit the change.
+# sha256 is empty until the first fetch on a Mac fills it in.
+version=16.0.4
+sha256=

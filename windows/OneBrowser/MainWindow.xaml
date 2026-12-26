@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="OneBrowser.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="One Browser">
+    <Window.SystemBackdrop>
+        <MicaBackdrop />
+    </Window.SystemBackdrop>
+
+    <Grid x:Name="Root">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Tabs, drawn in the title bar like Edge and Chrome. -->
+        <TabView x:Name="Tabs"
+                 Grid.Row="0"
+                 IsAddTabButtonVisible="True"
+                 CanReorderTabs="True"
+                 CanDragTabs="False"
+                 TabWidthMode="Equal"
+                 AddTabButtonClick="OnAddTabClick"
+                 TabCloseRequested="OnTabCloseRequested"
+                 SelectionChanged="OnTabSelectionChanged">
+            <TabView.TabStripFooter>
+                <Grid x:Name="DragRegion" MinWidth="140" Background="Transparent" />
+            </TabView.TabStripFooter>
+        </TabView>
+
+        <!-- Toolbar -->
+        <Grid Grid.Row="1" Padding="6,4,6,6" ColumnSpacing="4">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Button x:Name="BackButton" Grid.Column="0" Click="OnBackClick" ToolTipService.ToolTip="Back (Alt+Left)" Style="{StaticResource ToolbarButtonStyle}">
+                <FontIcon Glyph="&#xE72B;" FontSize="14" />
+            </Button>
+            <Button x:Name="ForwardButton" Grid.Column="1" Click="OnForwardClick" ToolTipService.ToolTip="Forward (Alt+Right)" Style="{StaticResource ToolbarButtonStyle}">
+                <FontIcon Glyph="&#xE72A;" FontSize="14" />
+            </Button>
+            <Button x:Name="ReloadButton" Grid.Column="2" Click="OnReloadClick" ToolTipService.ToolTip="Reload (F5)" Style="{StaticResource ToolbarButtonStyle}">
+                <FontIcon x:Name="ReloadIcon" Glyph="&#xE72C;" FontSize="14" />
+            </Button>
+            <TextBox x:Name="AddressBox"
+                     Grid.Column="3"
+                     PlaceholderText="Search or type an address"
+                     VerticalAlignment="Center"
+                     CornerRadius="16"
+                     IsSpellCheckEnabled="False"
+                     KeyDown="OnAddressKeyDown"
+                     GotFocus="OnAddressGotFocus" />
+            <Button x:Name="CountryButton" Grid.Column="4" Click="OnCountryClick" ToolTipService.ToolTip="Country for this tab" Style="{StaticResource ToolbarButtonStyle}">
+                <TextBlock x:Name="CountryText" Text="🌐" FontSize="15" />
+            </Button>
+            <Button x:Name="ShieldButton" Grid.Column="5" Click="OnShieldClick" ToolTipService.ToolTip="Shields" Style="{StaticResource ToolbarButtonStyle}">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                    <FontIcon x:Name="ShieldIcon" Glyph="&#xEA18;" FontSize="15" Foreground="{StaticResource LagoonBrush}" />
+                    <TextBlock x:Name="ShieldCount" Text="0" VerticalAlignment="Center" FontSize="12" />
+                </StackPanel>
+            </Button>
+            <Button x:Name="MenuButton" Grid.Column="6" ToolTipService.ToolTip="Menu" Style="{StaticResource ToolbarButtonStyle}">
+                <FontIcon Glyph="&#xE712;" FontSize="15" />
+                <Button.Flyout>
+                    <MenuFlyout x:Name="MainMenu" Opening="OnMenuOpening" />
+                </Button.Flyout>
+            </Button>
+        </Grid>
+
+        <InfoBar x:Name="Notice" Grid.Row="2" IsOpen="False" IsClosable="True" Margin="6,0,6,6" />
+
+        <!-- The selected tab's page. -->
+        <Grid x:Name="PageHost" Grid.Row="3" />
+    </Grid>
+</Window>

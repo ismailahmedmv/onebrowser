@@ -1,0 +1,8 @@
+IPFire Location database (through Tor's geoip files)
+Copyright (c) IPFire Development Team (https://location.ipfire.org/)
+
+Tor's geoip and geoip6 files, which One Browser bundles so you can choose
+a Tor exit country, are generated from the IPFire Location database. The
+database is licensed under Creative Commons Attribution-ShareAlike 4.0
+International:
+https://creativecommons.org/licenses/by-sa/4.0/legalcode

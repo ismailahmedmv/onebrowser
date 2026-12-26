@@ -1,0 +1,183 @@
+import XCTest
+@testable import PrivacyBrowser
+
+@MainActor
+final class ProfileStoreTests: XCTestCase {
+    private var keychain: ProfileKeychain!
+
+    override func setUp() {
+        keychain = ProfileKeychain(service: "app.onebrowser.tests.\(UUID().uuidString)")
+    }
+
+    override func tearDown() {
+        keychain.deleteAll()
+    }
+
+    private func freshDefaults() -> UserDefaults {
+        let suite = "profile-tests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        return defaults
+    }
+
+    private let presets = [
+        DNSPreset(id: "quad9", name: "Quad9", detail: "", url: "https://dns.quad9.net/dns-query", bootstrap: ["9.9.9.9"]),
+        DNSPreset(id: "nextdns", name: "NextDNS", detail: "", url: "https://dns.nextdns.io/", bootstrap: ["45.90.28.0"], needsId: true),
+    ]
+
+    func testStartsWithDirectOnly() {
+        let store = ProfileStore(defaults: freshDefaults(), keychain: keychain)
+        XCTAssertEqual(store.profiles.map(\.id), ["direct"])
+        XCTAssertEqual(store.defaultProfile.id, "direct")
+        XCTAssertEqual(store.dnsMode, .system)
+        XCTAssertFalse(store.torEnabled)
+    }
+
+    func testSavedObfs4BecomesSnowflake() {
+        let defaults = freshDefaults()
+        defaults.set("obfs4", forKey: "torBridgeMode")
+        XCTAssertEqual(ProfileStore(defaults: defaults, keychain: keychain).bridgeMode, .snowflake)
+        XCTAssertEqual(BridgeMode(saved: "unknown"), .none)
+        XCTAssertEqual(BridgeMode(saved: nil), .none)
+    }
+
+    func testProfilesAreKeptInTheKeychain() {
+        let defaults = freshDefaults()
+        let store = ProfileStore(defaults: defaults, keychain: keychain)
+        var uk = BrowsingProfile(name: "UK", country: "GB", kind: .socks5, host: "uk.example", port: 1080, username: "me", password: "secret")
+        store.add([uk])
+        store.defaultProfileID = uk.id
+        uk.name = "London"
+        store.update(uk)
+
+        let reloaded = ProfileStore(defaults: defaults, keychain: keychain)
+        XCTAssertEqual(reloaded.customProfiles.count, 1)
+        XCTAssertEqual(reloaded.customProfiles[0].name, "London")
+        XCTAssertEqual(reloaded.customProfiles[0].password, "secret")
+        XCTAssertEqual(reloaded.defaultProfile.id, uk.id)
+        XCTAssertNil(defaults.dictionaryRepresentation().values.first { "\($0)".contains("secret") },
+                     "passwords must not be in UserDefaults")
+    }
+
+    func testDeletingAProfileDropsItsRulesAndDefault() {
+        let store = ProfileStore(defaults: freshDefaults(), keychain: keychain)
+        let us = BrowsingProfile(name: "US", country: "US", kind: .http, host: "us.example", port: 8080)
+        store.add([us])
+        store.defaultProfileID = us.id
+        store.setRule(site: "WWW.Hulu.com", profileID: us.id)
+        XCTAssertEqual(store.rules, [SiteRule(site: "hulu.com", profileId: us.id)])
+        store.delete(id: us.id)
+        XCTAssertEqual(store.rules, [])
+        XCTAssertEqual(store.defaultProfileID, "direct")
+    }
+
+    func testTorProfileOnlyWhenTorIsOn() {
+        let store = ProfileStore(defaults: freshDefaults(), keychain: keychain)
+        XCTAssertNil(store.profile(id: "tor"))
+        store.torEnabled = true
+        XCTAssertEqual(store.profiles.map(\.id), ["direct", "tor"])
+    }
+
+    func testPrivateDNSChoice() {
+        let store = ProfileStore(defaults: freshDefaults(), keychain: keychain)
+        XCTAssertNil(store.dohURL(presets: presets))
+        store.dnsMode = .preset
+        store.dnsPresetID = "quad9"
+        XCTAssertEqual(store.dohURL(presets: presets)?.url, "https://dns.quad9.net/dns-query")
+        store.dnsPresetID = "nextdns"
+        XCTAssertNil(store.dohURL(presets: presets), "NextDNS needs an ID")
+        store.nextDNSID = "abc123"
+        XCTAssertEqual(store.dohURL(presets: presets)?.url, "https://dns.nextdns.io/abc123")
+        store.nextDNSID = "abc/../x"
+        XCTAssertNil(store.dohURL(presets: presets))
+        store.dnsMode = .custom
+        store.dnsCustomURL = "http://plain.example"
+        XCTAssertNil(store.dohURL(presets: presets), "only https")
+        store.dnsCustomURL = "https://doh.example/dns-query"
+        XCTAssertEqual(store.dohURL(presets: presets)?.url, "https://doh.example/dns-query")
+    }
+
+    func testEngineConfig() throws {
+        let store = ProfileStore(defaults: freshDefaults(), keychain: keychain)
+        let de = BrowsingProfile(name: "DE", country: "DE", kind: .socks5, host: "de.example", port: 1080, username: "u", password: "p")
+        store.add([de])
+        store.setRule(site: "zdf.de", profileID: de.id)
+        store.dnsMode = .preset
+        store.dnsPresetID = "quad9"
+
+        var data = store.engineConfig(token: "t0123456789abcdefgh", torSocksPort: 9050, presets: presets)
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(json["token"] as? String, "t0123456789abcdefgh")
+        XCTAssertEqual(json["torSocksPort"] as? Int, 0, "Tor is off")
+        let profiles = try XCTUnwrap(json["profiles"] as? [[String: Any]])
+        XCTAssertEqual(profiles.map { $0["id"] as? String }, ["direct", de.id])
+        XCTAssertEqual(profiles[1]["kind"] as? String, "socks5")
+        XCTAssertEqual(profiles[1]["host"] as? String, "de.example")
+        XCTAssertEqual(profiles[1]["password"] as? String, "p")
+        let dns = try XCTUnwrap(json["dns"] as? [String: Any])
+        XCTAssertEqual(dns["mode"] as? String, "doh")
+        XCTAssertEqual(dns["bootstrap"] as? [String], ["9.9.9.9"])
+        XCTAssertEqual((json["rules"] as? [[String: String]])?.first?["profileId"], de.id)
+
+        store.torEnabled = true
+        data = store.engineConfig(token: "t0123456789abcdefgh", torSocksPort: 9050, presets: presets)
+        json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(json["torSocksPort"] as? Int, 9050)
+    }
+
+    func testDesktopSites() {
+        let store = ProfileStore(defaults: freshDefaults(), keychain: keychain)
+        XCTAssertFalse(store.wantsDesktop("example.com"))
+        store.setDesktop(true, for: "www.Example.com")
+        XCTAssertTrue(store.wantsDesktop("example.com"))
+        XCTAssertTrue(store.wantsDesktop("m.example.com"))
+        XCTAssertFalse(store.wantsDesktop("other.com"))
+        store.setDesktop(false, for: "example.com")
+        XCTAssertFalse(store.wantsDesktop("example.com"))
+    }
+
+    func testFlags() {
+        XCTAssertEqual(BrowsingProfile.flag(for: "de"), "🇩🇪")
+        XCTAssertEqual(BrowsingProfile.flag(for: "GB"), "🇬🇧")
+        XCTAssertEqual(BrowsingProfile.flag(for: nil), "🌐")
+        XCTAssertEqual(BrowsingProfile.flag(for: "D1"), "🌐")
+    }
+
+    func testStoreIdentifiersAreStable() {
+        let a = NetworkEngine.storeIdentifier(for: "tor")
+        XCTAssertEqual(a, NetworkEngine.storeIdentifier(for: "tor"))
+        XCTAssertNotEqual(a, NetworkEngine.storeIdentifier(for: "direct"))
+        let uuid = UUID()
+        XCTAssertEqual(NetworkEngine.storeIdentifier(for: uuid.uuidString.lowercased()), uuid)
+    }
+}
+
+/// The real engine, from Swift: links, config and a local test.
+@MainActor
+final class NetworkEngineTests: XCTestCase {
+    func testParsesLinks() throws {
+        let p = try NetworkEngine.parseLink("vless://b831381d-6324-4d53-ad4f-8cda48b30811@vps.example:443?security=reality&sni=www.example.com&pbk=AAAA&sid=ab&type=tcp&flow=xtls-rprx-vision#Home")
+        XCTAssertEqual(p.kind, .vless)
+        XCTAssertEqual(p.name, "Home")
+        XCTAssertEqual(p.vless?.pbk, "AAAA")
+        XCTAssertEqual(p.vless?.flow, "xtls-rprx-vision")
+        let s = try NetworkEngine.parseLink("1.2.3.4:5868:user:pass")
+        XCTAssertEqual(s.kind, .socks5)
+        XCTAssertEqual(s.port, 5868)
+        XCTAssertThrowsError(try NetworkEngine.parseLink("ftp://nope"))
+    }
+
+    func testEngineStartsAndRejectsBadConfig() async {
+        let store = ProfileStore(defaults: UserDefaults(suiteName: "engine-\(UUID().uuidString)")!,
+                                 keychain: ProfileKeychain(service: "app.onebrowser.tests.\(UUID().uuidString)"))
+        let engine = NetworkEngine()
+        XCTAssertFalse(engine.dnsPresets.isEmpty)
+        engine.apply(store, torSocksPort: 0)
+        guard case .running(let port) = engine.state else { return XCTFail("\(engine.state)") }
+        XCTAssertGreaterThan(port, 0)
+        let result = await engine.test("missing")
+        XCTAssertFalse(result.ok)
+        engine.stop()
+        XCTAssertEqual(engine.state, .stopped)
+    }
+}

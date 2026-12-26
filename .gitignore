@@ -1,0 +1,30 @@
+.DS_Store
+# iOS
+ios/*.xcodeproj
+# Built or fetched on the Mac (tools/build_netcore.sh, tools/fetch_tor_mac.sh)
+ios/Frameworks/tor-macos/
+xcuserdata/
+DerivedData/
+build/
+# Android
+android/.gradle/
+android/local.properties
+android/**/build/
+*.iml
+.idea/
+# Rust
+core/target/
+
+# Signing keys stay outside the repo
+*.jks
+*.keystore
+*.pass
+# Network engine builds (tools/build_netcore.sh)
+ios/Frameworks/
+android/app/libs/onecore*.aar
+android/app/libs/onecore*.jar
+# Tor GeoIP files (tools/fetch_tor_assets.sh)
+ios/PrivacyBrowser/Resources/Tor/
+android/app/src/main/assets/tor/
+__pycache__/
+tools/blocklists/cache/

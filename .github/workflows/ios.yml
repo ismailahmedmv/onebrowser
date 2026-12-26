@@ -1,0 +1,42 @@
+name: iOS build
+
+# Runs only when started by hand. While the repo is private, macOS runners
+# count ten times against the free Actions minutes.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # Tor's Swift package (CTor) needs Xcode 27; the macOS 15 and 26 runners stop at 26.
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: netcore/go.mod
+          cache-dependency-path: netcore/go.sum
+      # The app links the engine, which isn't in the repo.
+      - name: Network engine for iPhone, iPad and Mac
+        run: tools/build_netcore.sh ios
+      - name: Tor country files and built-in bridges
+        run: tools/fetch_tor_assets.sh --missing
+      - name: Generate the Xcode project
+        working-directory: ios
+        run: |
+          command -v xcodegen || brew install xcodegen
+          xcodegen generate
+      # The engine is built for Apple-silicon simulators only, so arm64.
+      - name: Build for the iOS Simulator
+        working-directory: ios
+        run: |
+          xcodebuild -version
+          xcodebuild build \
+            -project PrivacyBrowser.xcodeproj \
+            -scheme PrivacyBrowser \
+            -destination 'generic/platform=iOS Simulator' \
+            ARCHS=arm64 \
+            CODE_SIGNING_ALLOWED=NO

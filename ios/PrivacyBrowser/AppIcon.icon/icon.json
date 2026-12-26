@@ -1,0 +1,64 @@
+{
+  "fill" : "automatic",
+  "groups" : [
+    {
+      "id" : "coral",
+      "name" : "3 Coral",
+      "layers" : [
+        {
+          "id" : "coral-layer",
+          "name" : "3-coral",
+          "image-name" : "3-coral-light.svg",
+          "image-name-specializations" : [
+            { "appearance" : "dark", "value" : "3-coral-dark.svg" }
+          ],
+          "glass" : true
+        }
+      ],
+      "lighting" : "individual",
+      "shadow" : { "kind" : "neutral", "opacity" : 0.5 },
+      "specular" : true,
+      "translucency" : { "enabled" : false, "value" : 0.5 }
+    },
+    {
+      "id" : "lens",
+      "name" : "2 Glass lens",
+      "layers" : [
+        {
+          "id" : "lens-layer",
+          "name" : "2-glass-lens",
+          "image-name" : "2-glass-lens-light.svg",
+          "image-name-specializations" : [
+            { "appearance" : "dark", "value" : "2-glass-lens-dark.svg" }
+          ],
+          "glass" : true
+        }
+      ],
+      "lighting" : "combined",
+      "shadow" : { "kind" : "neutral", "opacity" : 0.35 },
+      "specular" : true,
+      "translucency" : { "enabled" : true, "value" : 0.4 }
+    },
+    {
+      "id" : "background",
+      "name" : "1 Background",
+      "layers" : [
+        {
+          "id" : "background-layer",
+          "name" : "1-background",
+          "image-name" : "1-background-light.svg",
+          "image-name-specializations" : [
+            { "appearance" : "dark", "value" : "1-background-dark.svg" }
+          ],
+          "glass" : false
+        }
+      ],
+      "shadow" : { "kind" : "none", "opacity" : 0 },
+      "specular" : false,
+      "translucency" : { "enabled" : false, "value" : 0 }
+    }
+  ],
+  "supported-platforms" : {
+    "squares" : "shared"
+  }
+}

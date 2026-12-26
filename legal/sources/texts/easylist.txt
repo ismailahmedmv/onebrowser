@@ -1,0 +1,17 @@
+EasyList and EasyPrivacy
+Copyright (c) The EasyList authors (https://easylist.to/)
+
+One Browser blocks ads and trackers with rules converted from the EasyList
+and EasyPrivacy filter lists. The EasyList authors offer these lists under
+the GNU General Public License version 3 or the Creative Commons
+Attribution-ShareAlike 3.0 Unported licence; One Browser uses them under
+Creative Commons Attribution-ShareAlike 3.0 Unported:
+https://creativecommons.org/licenses/by-sa/3.0/legalcode
+
+The rule files in One Browser are an adaptation of the lists, made by
+converting them to the formats that WebKit and Android WebView need and
+leaving out rules that those formats can't express. The adapted rule files
+are shared under the same licence.
+
+Licence details: https://easylist.to/pages/licence.html
+Source lists: https://github.com/easylist/easylist

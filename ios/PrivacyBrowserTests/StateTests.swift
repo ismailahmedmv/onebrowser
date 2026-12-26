@@ -1,0 +1,739 @@
+import Security
+import WebKit
+import XCTest
+@testable import PrivacyBrowser
+
+/// Settings get their own UserDefaults suite so tests never touch the app's.
+@MainActor
+private func freshDefaults(_ name: String = #function) -> UserDefaults {
+    let suite = "coral-tests-\(name)-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defaults.removePersistentDomain(forName: suite)
+    return defaults
+}
+
+@MainActor
+final class AppSettingsTests: XCTestCase {
+    func testPrivacyDefaultsAreOn() {
+        let settings = AppSettings(defaults: freshDefaults())
+        XCTAssertEqual(settings.searchEngine, .google)
+        XCTAssertTrue(settings.blockTrackers)
+        XCTAssertTrue(settings.blockPopups)
+        XCTAssertTrue(settings.cleanTrackingLinks)
+        XCTAssertTrue(settings.httpsOnly)
+        XCTAssertEqual(settings.shieldsDownSites, [])
+        XCTAssertEqual(settings.totalBlocked, 0)
+    }
+
+    func testShieldsPerSite() {
+        let settings = AppSettings(defaults: freshDefaults())
+        XCTAssertTrue(settings.shieldsUp(for: nil))
+        settings.setShields(false, for: "WWW.Example.com")
+        XCTAssertEqual(settings.shieldsDownSites, ["example.com"])
+        XCTAssertFalse(settings.shieldsUp(for: "example.com"))
+        XCTAssertFalse(settings.shieldsUp(for: "www.example.com"))
+        XCTAssertTrue(settings.shieldsUp(for: "other.com"))
+
+        settings.setShields(false, for: "example.com")
+        XCTAssertEqual(settings.shieldsDownSites, ["example.com"], "no duplicates")
+
+        settings.setShields(true, for: "example.com")
+        XCTAssertTrue(settings.shieldsUp(for: "example.com"))
+        XCTAssertEqual(settings.shieldsDownSites, [])
+    }
+
+    func testPopupsPerSite() {
+        let settings = AppSettings(defaults: freshDefaults())
+        XCTAssertTrue(settings.popupsBlocked(for: "news.example"))
+        settings.setPopupsAllowed(true, for: "www.News.example")
+        XCTAssertFalse(settings.popupsBlocked(for: "news.example"))
+        XCTAssertTrue(settings.popupsBlocked(for: "other.example"))
+        settings.blockPopups = false
+        XCTAssertFalse(settings.popupsBlocked(for: "other.example"))
+        settings.blockPopups = true
+        settings.setPopupsAllowed(false, for: "news.example")
+        XCTAssertTrue(settings.popupsBlocked(for: "news.example"))
+    }
+
+    func testSettingsAreSaved() {
+        let defaults = freshDefaults()
+        let settings = AppSettings(defaults: defaults)
+        settings.searchEngine = .ecosia
+        settings.httpsOnly = false
+        settings.setShields(false, for: "b.com")
+        settings.setShields(false, for: "a.com")
+        settings.totalBlocked = 12
+
+        let reloaded = AppSettings(defaults: defaults)
+        XCTAssertEqual(reloaded.searchEngine, .ecosia)
+        XCTAssertFalse(reloaded.httpsOnly)
+        XCTAssertTrue(reloaded.blockTrackers)
+        XCTAssertEqual(reloaded.shieldsDownSites, ["a.com", "b.com"])
+        XCTAssertEqual(reloaded.totalBlocked, 12)
+    }
+
+    /// What's chosen for a site in a private tab is for private tabs only,
+    /// and nothing of it is saved.
+    func testPrivateChoicesArentKept() {
+        let defaults = freshDefaults()
+        let settings = AppSettings(defaults: defaults)
+        settings.setShields(false, for: "www.secret.example", isPrivate: true)
+        settings.setPopupsAllowed(true, for: "secret.example", isPrivate: true)
+        XCTAssertFalse(settings.shieldsUp(for: "secret.example", isPrivate: true))
+        XCTAssertFalse(settings.popupsBlocked(for: "secret.example", isPrivate: true))
+        XCTAssertTrue(settings.shieldsUp(for: "secret.example"))
+        XCTAssertTrue(settings.popupsBlocked(for: "secret.example"))
+        XCTAssertEqual(settings.shieldsDownSites, [])
+        XCTAssertNil(defaults.dictionaryRepresentation().values.first { "\($0)".contains("secret.example") })
+
+        // A choice in a private tab goes before the saved one.
+        settings.setShields(false, for: "news.example")
+        settings.setShields(true, for: "news.example", isPrivate: true)
+        XCTAssertTrue(settings.shieldsUp(for: "news.example", isPrivate: true))
+        XCTAssertFalse(settings.shieldsUp(for: "news.example"))
+
+        settings.forgetPrivateChoices()
+        XCTAssertTrue(settings.shieldsUp(for: "secret.example", isPrivate: true))
+        XCTAssertFalse(settings.shieldsUp(for: "news.example", isPrivate: true))
+    }
+
+    func testVideoAdsStartsWithTheOldYouTubeSetting() {
+        XCTAssertTrue(AppSettings(defaults: freshDefaults()).blockVideoAds)
+
+        let defaults = freshDefaults()
+        defaults.set(false, forKey: "blockYouTubeAds")
+        let settings = AppSettings(defaults: defaults)
+        XCTAssertFalse(settings.blockVideoAds)
+        settings.blockVideoAds = true
+        XCTAssertTrue(AppSettings(defaults: defaults).blockVideoAds, "the new setting counts from then on")
+    }
+
+    func testVideoAdScriptsFollowTheSetting() {
+        let settings = AppSettings(defaults: freshDefaults())
+        let youTube = Bundle.main.url(forResource: "youtube", withExtension: "js").flatMap { try? $0.contentsOfText() }
+        XCTAssertNotNil(youTube)
+        XCTAssertTrue(PageScripts.scripts(for: settings).contains { $0.source == youTube })
+        settings.blockVideoAds = false
+        XCTAssertFalse(PageScripts.scripts(for: settings).contains { $0.source == youTube })
+    }
+}
+
+/// The app's Info.plist is a file with one key, plus the INFOPLIST_KEY_
+/// settings in project.yml.
+final class InfoPlistTests: XCTestCase {
+    func testHasBothParts() throws {
+        let transport = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "NSAppTransportSecurity") as? [String: Any])
+        XCTAssertEqual(transport["NSAllowsArbitraryLoadsInWebContent"] as? Bool, true, "Continue to Site needs it")
+        XCTAssertNil(transport["NSAllowsArbitraryLoads"], "only for web pages")
+        XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String, "One Browser")
+        XCTAssertNotNil(Bundle.main.object(forInfoDictionaryKey: "NSCameraUsageDescription"))
+        XCTAssertNotNil(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString"))
+    }
+}
+
+@MainActor
+final class WindowSessionsTests: XCTestCase {
+    /// Two windows must never save their tabs to one file.
+    func testANameInUseIsntGivenOutAgain() {
+        let name = UUID().uuidString
+        let first = WindowSessions.claim(name)
+        XCTAssertEqual(first.name, name)
+        let second = WindowSessions.claim(name)
+        XCTAssertNotEqual(second.name, name)
+        WindowSessions.release(name)
+        XCTAssertEqual(WindowSessions.claim(name).name, name, "free again once its window closed")
+    }
+
+    /// iOS drops windows in the background; one that comes back must find its tabs.
+    func testADroppedWindowGetsItsNameBack() {
+        let name = UUID().uuidString
+        var session: WindowSession? = WindowSessions.claim(name)
+        XCTAssertTrue(WindowSessions.isInUse(name))
+        XCTAssertEqual(session?.name, name)
+        session = nil
+        XCTAssertFalse(WindowSessions.isInUse(name))
+        XCTAssertEqual(WindowSessions.claim(name).name, name)
+
+        WindowSessions.release(WindowSessions.main)
+        session = WindowSessions.claim("")
+        XCTAssertEqual(session?.name, WindowSessions.main)
+        session = nil
+        XCTAssertNotEqual(WindowSessions.claim("").name, WindowSessions.main, "a new window doesn't take the dropped one's tabs")
+        XCTAssertEqual(WindowSessions.claim(WindowSessions.main).name, WindowSessions.main)
+    }
+
+    func testClearingRemovesClosedWindowsTabsToo() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let session = SavedSession(tabs: [SavedTab(url: nil, title: "", profileID: "direct")], selected: 0)
+        TabSessionFile.save(session, to: folder.appending(path: "tabs.plist"))
+        TabSessionFile.save(session, to: folder.appending(path: "tabs-\(UUID().uuidString).plist"))
+        try Data().write(to: folder.appending(path: "other.plist"))
+        TabSessionFile.removeAll(in: folder)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["other.plist"])
+    }
+}
+
+@MainActor
+final class ContentBlockerTests: XCTestCase {
+    func testBundledListLoadsAndCompiles() async {
+        let blocker = ContentBlocker()
+        await blocker.load()
+        guard case .ready(let count) = blocker.status else {
+            return XCTFail("Blocklist didn't load: \(blocker.status)")
+        }
+        XCTAssertGreaterThan(count, 50_000)
+        XCTAssertFalse(blocker.ruleLists.isEmpty)
+        XCTAssertEqual(blocker.failedLists, [], "these WebKit lists didn't compile")
+    }
+
+    func testPopupList() async {
+        let blocker = ContentBlocker()
+        await blocker.load()
+        // EasyList: ||canyoublockit.com^$popup,third-party
+        XCTAssertTrue(blocker.isPopupListed("canyoublockit.com"))
+        XCTAssertTrue(blocker.isPopupListed("ads.doubleclick.net"))
+        XCTAssertFalse(blocker.isPopupListed("accounts.google.com"))
+    }
+
+    func testIsListedMatchesParentDomains() async {
+        let blocker = ContentBlocker()
+        await blocker.load()
+        XCTAssertTrue(blocker.isListed("doubleclick.net"))
+        XCTAssertTrue(blocker.isListed("stats.g.DoubleClick.net"))
+        XCTAssertTrue(blocker.isListed("www.google-analytics.com"))
+        XCTAssertFalse(blocker.isListed("example.com"))
+        XCTAssertFalse(blocker.isListed("net"))
+        XCTAssertFalse(blocker.isListed("notdoubleclick.net"))
+    }
+
+    func testBundledListsAreClean() throws {
+        let text = try XCTUnwrap(Bundle.main.url(forResource: "blocklist-domains", withExtension: "txt"))
+            .contentsOfText()
+        let domains = text.split(whereSeparator: \.isNewline).map(String.init)
+        XCTAssertEqual(Set(domains).count, domains.count, "duplicate domains")
+        for domain in domains {
+            XCTAssertEqual(domain, domain.lowercased(), domain)
+            XCTAssertFalse(domain.hasPrefix("www."), domain)
+            XCTAssertTrue(AddressParser.looksLikeHost(domain), domain)
+        }
+
+        let manifestURL = try XCTUnwrap(Bundle.main.url(forResource: "rules-manifest", withExtension: "json"))
+        let manifest = try JSONDecoder().decode([ContentBlocker.ListInfo].self, from: Data(contentsOf: manifestURL))
+        XCTAssertTrue(manifest.contains { $0.name.hasPrefix("rules-network-") })
+        XCTAssertTrue(manifest.contains { $0.name.hasPrefix("rules-cosmetic-") })
+        for info in manifest {
+            let url = try XCTUnwrap(Bundle.main.url(forResource: info.name, withExtension: "json"), info.name)
+            let rules = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [[String: Any]])
+            XCTAssertEqual(rules.count, info.rules, info.name)
+            XCTAssertLessThanOrEqual(rules.count, 150_000, "WebKit's limit")
+        }
+    }
+
+    /// iPhone and Android should block the same domains.
+    func testSameListAsAndroid() throws {
+        let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let android = repo.appending(path: "android/app/src/main/assets/filters.txt")
+        guard FileManager.default.fileExists(atPath: android.path) else {
+            throw XCTSkip("Android project isn't next to this checkout.")
+        }
+        let ios = try XCTUnwrap(Bundle.main.url(forResource: "blocklist-domains", withExtension: "txt"))
+        func set(_ url: URL) throws -> Set<String> {
+            Set(try url.contentsOfText().split(whereSeparator: \.isNewline).map(String.init))
+        }
+        let androidDomains = Set(try android.contentsOfText().split(whereSeparator: \.isNewline)
+            .filter { $0.hasPrefix("D\t") || $0.hasPrefix("T\t") }
+            .map { String($0.dropFirst(2)) })
+        XCTAssertEqual(try set(ios), androidDomains)
+    }
+}
+
+@MainActor
+final class TabStoreTests: XCTestCase {
+    private func makeStore() -> TabStore {
+        let profiles = ProfileStore(defaults: freshDefaults(), keychain: ProfileKeychain(service: "app.onebrowser.tests.\(UUID().uuidString)"))
+        let network = AppNetwork(profiles: profiles)
+        network.apply()
+        // Its own session file, so tabs the app saved don't come back here.
+        let session = FileManager.default.temporaryDirectory.appending(path: "tabs-\(UUID().uuidString).plist")
+        return TabStore(settings: AppSettings(defaults: freshDefaults()), blocker: ContentBlocker(), network: network, sessionURL: session)
+    }
+
+    func testStartsWithOneSelectedTab() {
+        let store = makeStore()
+        XCTAssertEqual(store.tabs.count, 1)
+        XCTAssertEqual(store.privateTabs.count, 0)
+        XCTAssertEqual(store.selected?.id, store.tabs.first?.id)
+        XCTAssertEqual(store.selected?.displayTitle, "Start Page")
+    }
+
+    func testPrivateTabsAreKeptApart() {
+        let store = makeStore()
+        let privateTab = store.newTab(isPrivate: true)
+        XCTAssertTrue(privateTab.isPrivate)
+        XCTAssertEqual(store.tabs.count, 1)
+        XCTAssertEqual(store.privateTabs.map(\.id), [privateTab.id])
+        XCTAssertEqual(store.selected?.id, privateTab.id)
+        XCTAssertFalse(privateTab.webView.configuration.websiteDataStore.isPersistent)
+        XCTAssertTrue(store.tabs[0].webView.configuration.websiteDataStore.isPersistent)
+        XCTAssertEqual(privateTab.displayTitle, "Private Tab")
+    }
+
+    func testClosingTheSelectedTabSelectsAnother() {
+        let store = makeStore()
+        let first = store.tabs[0]
+        let second = store.newTab()
+        let privateTab = store.newTab(isPrivate: true)
+
+        store.close(privateTab)
+        XCTAssertEqual(store.privateTabs.count, 0)
+        XCTAssertEqual(store.selected?.id, second.id, "falls back to the last normal tab")
+
+        store.select(first)
+        store.close(second)
+        XCTAssertEqual(store.selected?.id, first.id, "closing another tab keeps the selection")
+    }
+
+    func testClosingTheLastTabOpensANewOne() {
+        let store = makeStore()
+        let only = store.tabs[0]
+        store.close(only)
+        XCTAssertEqual(store.tabs.count, 1)
+        XCTAssertNotEqual(store.tabs[0].id, only.id)
+        XCTAssertEqual(store.selected?.id, store.tabs[0].id)
+    }
+
+    func testCloseAllPrivateLeavesNormalTabs() {
+        let store = makeStore()
+        store.newTab(isPrivate: true)
+        store.newTab(isPrivate: true)
+        store.closeAll(isPrivate: true)
+        XCTAssertEqual(store.privateTabs.count, 0)
+        XCTAssertEqual(store.tabs.count, 1)
+        XCTAssertEqual(store.selected?.id, store.tabs[0].id)
+    }
+
+    func testDirectTabsUseNoProxy() {
+        let store = makeStore()
+        let tab = store.tabs[0]
+        XCTAssertEqual(tab.profileID, "direct")
+        XCTAssertTrue(tab.webView.configuration.websiteDataStore.proxyConfigurations.isEmpty)
+    }
+
+    func testProfileTabsGoThroughTheEngineWithTheirOwnCookies() {
+        let store = makeStore()
+        let profile = BrowsingProfile(name: "DE", country: "DE", kind: .socks5, host: "de.example", port: 1080)
+        store.network.profiles.add([profile])
+        store.applyNetworkChange()
+
+        let tab = store.newTab(profileID: profile.id)
+        let dataStore = tab.webView.configuration.websiteDataStore
+        XCTAssertEqual(dataStore.proxyConfigurations.count, 1)
+        XCTAssertTrue(dataStore.isPersistent)
+        XCTAssertNotEqual(dataStore.identifier, WKWebsiteDataStore.default().identifier)
+        XCTAssertEqual(dataStore.identifier, NetworkEngine.storeIdentifier(for: profile.id))
+        // WebRTC is turned off where it could reveal the real address.
+        XCTAssertTrue(tab.webView.configuration.userContentController.userScripts.contains { $0.source == WebRTCGuard.source })
+
+        let privateTab = store.newTab(isPrivate: true, profileID: profile.id)
+        XCTAssertFalse(privateTab.webView.configuration.websiteDataStore.isPersistent)
+        XCTAssertEqual(privateTab.webView.configuration.websiteDataStore.proxyConfigurations.count, 1)
+    }
+
+    func testSwitchingProfileMakesANewWebView() {
+        let store = makeStore()
+        let profile = BrowsingProfile(name: "US", kind: .http, host: "us.example", port: 8080)
+        store.network.profiles.add([profile])
+        let tab = store.tabs[0]
+        let old = tab.webView
+        tab.switchProfile(to: profile.id)
+        XCTAssertEqual(tab.profileID, profile.id)
+        XCTAssertEqual(tab.webViewGeneration, 1)
+        XCTAssertFalse(tab.webView === old)
+        XCTAssertEqual(tab.webView.configuration.websiteDataStore.proxyConfigurations.count, 1)
+    }
+
+    func testDeletedProfileMovesTabsToTheDefault() {
+        let store = makeStore()
+        let profile = BrowsingProfile(name: "NL", kind: .socks5, host: "nl.example", port: 1080)
+        store.network.profiles.add([profile])
+        let tab = store.newTab(profileID: profile.id)
+        store.network.profiles.delete(id: profile.id)
+        store.applyNetworkChange()
+        XCTAssertEqual(tab.profileID, "direct")
+    }
+
+    /// The page a Tor or proxy tab was on must not load again on its own over
+    /// another route when the profile goes away.
+    func testAPageDoesNotReloadWhenItsProfileIsGone() {
+        let store = makeStore()
+        store.network.profiles.torEnabled = true
+        let tab = store.newTab(profileID: "tor")
+        let page = URL(string: "https://example.com/")!
+        tab.restore(from: SavedTab(url: page, title: "", profileID: "tor", groupID: nil, state: nil))
+        store.network.profiles.torEnabled = false
+        store.applyNetworkChange()
+        XCTAssertEqual(tab.profileID, "direct")
+        XCTAssertTrue(tab.lostProfile)
+        XCTAssertNotNil(tab.loadError)
+        XCTAssertFalse(tab.isAsleep)
+        XCTAssertFalse(tab.webView.isLoading)
+        XCTAssertEqual(tab.savedTab().profileID, "tor", "still waiting for the person after a relaunch")
+    }
+
+    func testDirectTabsUseTheEngineWhenASiteHasItsOwnProfile() {
+        let store = makeStore()
+        let uk = BrowsingProfile(name: "UK", kind: .socks5, host: "uk.example", port: 1080)
+        store.network.profiles.add([uk])
+        let tab = store.newTab()
+        let privateTab = store.newTab(isPrivate: true)
+        XCTAssertTrue(tab.webView.configuration.websiteDataStore.proxyConfigurations.isEmpty)
+        XCTAssertTrue(privateTab.webView.configuration.websiteDataStore.proxyConfigurations.isEmpty)
+
+        store.network.profiles.setRule(site: "bbc.co.uk", profileID: uk.id)
+        store.applyNetworkChange()
+        XCTAssertEqual(tab.webView.configuration.websiteDataStore.proxyConfigurations.count, 1)
+        XCTAssertEqual(privateTab.webView.configuration.websiteDataStore.proxyConfigurations.count, 1)
+        // WebRTC is off on other sites too: that one can be in a frame there.
+        XCTAssertTrue(tab.webRTCOff)
+        tab.installUserScripts(for: "example.com")
+        XCTAssertTrue(tab.webView.configuration.userContentController.userScripts.contains { $0.source == WebRTCGuard.source })
+
+        store.network.profiles.rules = []
+        store.applyNetworkChange()
+        XCTAssertTrue(tab.webView.configuration.websiteDataStore.proxyConfigurations.isEmpty)
+        tab.installUserScripts(for: "example.com")
+        XCTAssertFalse(tab.webView.configuration.userContentController.userScripts.contains { $0.source == WebRTCGuard.source })
+    }
+
+    /// Pages must not go on using the old settings when the engine can't take
+    /// the new ones, and must find the engine again on its new port.
+    func testStoresFollowTheEnginesPort() throws {
+        let store = makeStore()
+        let profile = BrowsingProfile(name: "DE", kind: .socks5, host: "de.example", port: 1080)
+        store.network.profiles.add([profile])
+        store.applyNetworkChange()
+        let normal = store.newTab(profileID: profile.id).webView.configuration.websiteDataStore
+        let privateStore = store.newTab(isPrivate: true, profileID: profile.id).webView.configuration.websiteDataStore
+        let engine = store.network.engine
+        XCTAssertEqual(engine.port(for: normal), try XCTUnwrap(engine.port))
+
+        engine.refuse("test")
+        XCTAssertNil(engine.port)
+        XCTAssertEqual(engine.port(for: normal), 9, "nothing listens there")
+        XCTAssertEqual(engine.port(for: privateStore), 9)
+        XCTAssertEqual(normal.proxyConfigurations.count, 1, "never straight out")
+
+        store.network.refresh()
+        let port = try XCTUnwrap(engine.port)
+        XCTAssertNotEqual(port, 9)
+        XCTAssertEqual(engine.port(for: normal), port)
+        XCTAssertEqual(engine.port(for: privateStore), port, "private tabs' stores too")
+    }
+
+    // MARK: Pop-ups
+
+    func testAnOpenedBlockedPopupKeepsTheTabsRoute() throws {
+        let store = makeStore()
+        let profile = BrowsingProfile(name: "DE", kind: .socks5, host: "de.example", port: 1080)
+        store.network.profiles.add([profile])
+        store.applyNetworkChange()
+
+        let privateTab = store.newTab(isPrivate: true, profileID: profile.id)
+        let stopped = stoppedPopup(of: privateTab, in: store)
+        XCTAssertEqual(store.privateTabs.map(\.id), [privateTab.id], "not shown yet")
+        XCTAssertEqual(store.selected?.id, privateTab.id)
+        XCTAssertEqual(privateTab.blockedCount, 1)
+
+        privateTab.openBlockedPopup()
+        XCTAssertNil(privateTab.blockedPopup)
+        // The window WebKit made, not a new one, so it can talk to its page.
+        XCTAssertEqual(store.privateTabs.map(\.id), [privateTab.id, stopped.id])
+        XCTAssertEqual(store.selected?.id, stopped.id)
+        XCTAssertTrue(stopped.isPrivate)
+        XCTAssertEqual(stopped.profileID, profile.id)
+        XCTAssertTrue(stopped.webView.configuration.websiteDataStore === privateTab.webView.configuration.websiteDataStore)
+
+        let group = store.createGroup(name: "Berlin", colour: .teal, profileID: profile.id)
+        let groupTab = try XCTUnwrap(store.selected)
+        _ = stoppedPopup(of: groupTab, in: store)
+        groupTab.openBlockedPopup()
+        XCTAssertNotEqual(store.selected?.id, groupTab.id)
+        XCTAssertEqual(store.selected?.groupID, group.id)
+        XCTAssertEqual(store.selected?.profileID, profile.id)
+    }
+
+    /// A pop-up as createWebViewWith makes it when PopupPolicy says to offer it.
+    private func stoppedPopup(of tab: BrowserTab, in store: TabStore) -> BrowserTab {
+        let popup = store.newPopupTab(configuration: tab.webView.configuration, opener: tab, tappedLink: false, stopped: true)
+        _ = popup.webView
+        tab.offer(popup)
+        return popup
+    }
+
+    func testAStoppedPopupGoesWithItsPage() {
+        let store = makeStore()
+        let tab = store.tabs[0]
+        let first = stoppedPopup(of: tab, in: store)
+        let second = stoppedPopup(of: tab, in: store)
+        XCTAssertNil(first.webView.navigationDelegate, "only the last one waits")
+        XCTAssertTrue(tab.blockedPopup === second)
+
+        tab.discardBlockedPopup()
+        XCTAssertNil(tab.blockedPopup)
+        XCTAssertNil(second.webView.navigationDelegate)
+        tab.openBlockedPopup()
+        XCTAssertEqual(store.tabs.count, 1, "nothing left to open")
+
+        let third = stoppedPopup(of: tab, in: store)
+        store.close(tab)
+        XCTAssertNil(third.webView.navigationDelegate)
+        XCTAssertFalse(store.tabs.contains { $0 === third })
+    }
+
+    /// An empty window that then goes to another site is taken off the screen.
+    func testAnOpenPopupCanBeSetAside() {
+        let store = makeStore()
+        let tab = store.tabs[0]
+        let popup = store.newPopupTab(configuration: tab.webView.configuration, opener: tab, tappedLink: false)
+        XCTAssertEqual(store.selected?.id, popup.id)
+        XCTAssertTrue(store.setAside(popup))
+        XCTAssertEqual(store.tabs.map(\.id), [tab.id])
+        XCTAssertEqual(store.selected?.id, tab.id)
+    }
+
+    func testATabWithAnOpenPopupStaysAwake() {
+        let store = makeStore()
+        let opener = store.tabs[0]
+        let idle = store.newTab()
+        _ = idle.webView
+        let popup = store.newPopupTab(configuration: opener.webView.configuration, opener: opener, tappedLink: false)
+        _ = popup.webView
+        store.sleepIdleTabs(all: true)
+        XCTAssertFalse(opener.isAsleep, "a sign-in window reports back to it")
+        XCTAssertTrue(idle.isAsleep)
+        store.close(popup)
+        store.select(idle)
+        store.sleepIdleTabs(all: true)
+        XCTAssertTrue(opener.isAsleep)
+    }
+
+    func testAPageThatKeepsStoppingIsntReloadedForEver() {
+        let store = makeStore()
+        let tab = store.tabs[0]
+        let window = UIWindow()
+        window.addSubview(tab.webView)
+        tab.webViewWebContentProcessDidTerminate(tab.webView)
+        XCTAssertNil(tab.loadError, "tried again once")
+        tab.webViewWebContentProcessDidTerminate(tab.webView)
+        XCTAssertNotNil(tab.loadError)
+    }
+
+    /// iOS takes pages out of sight to free memory; that isn't the page's fault.
+    func testAPageLostOutOfSightIsntAnError() {
+        let store = makeStore()
+        let tab = store.tabs[0]
+        for _ in 0..<3 { tab.webViewWebContentProcessDidTerminate(tab.webView) }
+        XCTAssertNil(tab.loadError)
+        store.select(tab)
+        XCTAssertNil(tab.loadError)
+    }
+
+    // MARK: Saved servers that can't be read
+
+    func testNothingLoadsAndNothingIsSavedOverServersThatCantBeRead() throws {
+        let service = "app.onebrowser.tests.\(UUID().uuidString)"
+        let keychain = ProfileKeychain(service: service)
+        defer { keychain.deleteAll() }
+        try saveRaw(Data("not a list".utf8), service: service)
+        let defaults = freshDefaults()
+        defaults.set("uk", forKey: "defaultProfileID")
+        let profiles = ProfileStore(defaults: defaults, keychain: keychain)
+        XCTAssertTrue(profiles.unreadable)
+        XCTAssertEqual(profiles.defaultProfileID, "uk", "not Direct")
+        XCTAssertEqual(profiles.newTabProfileID, "uk")
+
+        let network = AppNetwork(profiles: profiles)
+        network.apply()
+        XCTAssertNil(network.engine.port)
+        XCTAssertTrue(network.directThroughEngine, "Direct tabs don't go out either")
+        let session = FileManager.default.temporaryDirectory.appending(path: "tabs-\(UUID().uuidString).plist")
+        let store = TabStore(settings: AppSettings(defaults: freshDefaults()), blocker: ContentBlocker(), network: network, sessionURL: session)
+        XCTAssertEqual(store.tabs[0].profileID, "uk")
+        XCTAssertEqual(store.tabs[0].webView.configuration.websiteDataStore.proxyConfigurations.count, 1)
+
+        profiles.add([BrowsingProfile(name: "New", kind: .socks5, host: "new.example", port: 1080)])
+        XCTAssertNil(keychain.load(), "what was saved is still there")
+
+        // It can be read again, as after the first unlock.
+        let uk = BrowsingProfile(id: "uk", name: "UK", kind: .socks5, host: "uk.example", port: 1080)
+        try saveRaw(JSONEncoder().encode([uk]), service: service)
+        store.readProfilesAgain()
+        XCTAssertFalse(profiles.unreadable)
+        XCTAssertEqual(profiles.customProfiles.map(\.id), ["uk"])
+        XCTAssertNotNil(network.engine.port)
+        XCTAssertEqual(store.tabs[0].profile.name, "UK")
+        XCTAssertEqual(store.tabs[0].webView.configuration.websiteDataStore.identifier, NetworkEngine.storeIdentifier(for: "uk"))
+    }
+
+    func testGoingOnWithoutTheServers() throws {
+        let service = "app.onebrowser.tests.\(UUID().uuidString)"
+        let keychain = ProfileKeychain(service: service)
+        defer { keychain.deleteAll() }
+        try saveRaw(Data("not a list".utf8), service: service)
+        let defaults = freshDefaults()
+        defaults.set("uk", forKey: "defaultProfileID")
+        let profiles = ProfileStore(defaults: defaults, keychain: keychain)
+        profiles.startOver()
+        XCTAssertFalse(profiles.unreadable)
+        XCTAssertEqual(profiles.defaultProfileID, "direct")
+        XCTAssertEqual(keychain.load(), [])
+    }
+
+    /// Puts something in the Keychain the way ProfileKeychain does.
+    private func saveRaw(_ data: Data, service: String) throws {
+        let item: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: "profiles",
+        ]
+        SecItemDelete(item as CFDictionary)
+        XCTAssertEqual(SecItemAdd(item.merging([kSecValueData as String: data]) { $1 } as CFDictionary, nil), errSecSuccess)
+    }
+
+    func testPrivateChoicesLastUntilTheLastPrivateTabCloses() {
+        let store = makeStore()
+        let a = store.newTab(isPrivate: true)
+        let b = store.newTab(isPrivate: true)
+        store.settings.setShields(false, for: "secret.example", isPrivate: true)
+        store.close(a)
+        XCTAssertFalse(store.settings.shieldsUp(for: "secret.example", isPrivate: true))
+        store.close(b)
+        XCTAssertTrue(store.settings.shieldsUp(for: "secret.example", isPrivate: true))
+    }
+
+    func testAPopupTabKeepsItsOpenersStoreAndPlace() {
+        let store = makeStore()
+        let opener = store.newTab(isPrivate: true)
+        let last = store.newTab(isPrivate: true)
+        let popup = store.newPopupTab(configuration: opener.webView.configuration, opener: opener, tappedLink: false)
+        XCTAssertTrue(popup.isPrivate)
+        XCTAssertTrue(popup.webView.configuration.websiteDataStore === opener.webView.configuration.websiteDataStore)
+        XCTAssertEqual(store.privateTabs.map(\.id), [opener.id, popup.id, last.id])
+        store.close(popup)
+        XCTAssertEqual(store.selected?.id, opener.id)
+    }
+
+    func testNewTabsUseTheDefaultProfileAndLinksKeepTheirs() {
+        let store = makeStore()
+        let profile = BrowsingProfile(name: "JP", kind: .socks5, host: "jp.example", port: 1080)
+        store.network.profiles.add([profile])
+        store.network.profiles.defaultProfileID = profile.id
+        XCTAssertEqual(store.newTab().profileID, profile.id)
+        XCTAssertEqual(store.newTab(profileID: "direct").profileID, "direct")
+    }
+
+    // MARK: Tab groups and private tabs
+
+    func testGroupTabsShareOneStoreAndOthersDont() {
+        let store = makeStore()
+        let group = store.createGroup(name: "Work", colour: .blue, profileID: nil)
+        let first = store.selected!
+        XCTAssertEqual(first.groupID, group.id)
+        let second = store.newTab(groupID: group.id)
+        let firstStore = first.webView.configuration.websiteDataStore
+        XCTAssertTrue(firstStore === second.webView.configuration.websiteDataStore)
+        XCTAssertEqual(firstStore.identifier, group.id)
+        XCTAssertTrue(firstStore.isPersistent)
+        // Always through the engine, signed in as the group.
+        XCTAssertEqual(firstStore.proxyConfigurations.count, 1)
+        let plain = store.newTab()
+        XCTAssertFalse(plain.webView.configuration.websiteDataStore === firstStore)
+        XCTAssertEqual(store.tabs(in: group).count, 2)
+        XCTAssertFalse(store.ungroupedTabs.contains { $0.groupID != nil })
+    }
+
+    func testGroupsAreSavedAndGoInTheEngineConfig() throws {
+        let defaults = freshDefaults()
+        let keychain = ProfileKeychain(service: "app.onebrowser.tests.\(UUID().uuidString)")
+        let profiles = ProfileStore(defaults: defaults, keychain: keychain)
+        let profile = BrowsingProfile(name: "UK", country: "GB", kind: .socks5, host: "uk.example", port: 1080)
+        profiles.add([profile])
+        let onUK = TabGroup(name: "UK Streaming", colour: .pink, profileID: profile.id)
+        let onDefault = TabGroup(name: "Work")
+        profiles.groups = [onUK, onDefault]
+
+        let again = ProfileStore(defaults: defaults, keychain: keychain)
+        XCTAssertEqual(again.groups, [onUK, onDefault])
+
+        let json = try JSONSerialization.jsonObject(with: again.engineConfig(token: String(repeating: "a", count: 32), torSocksPort: 0, presets: [])) as! [String: Any]
+        let aliases = json["aliases"] as! [String: String]
+        XCTAssertEqual(aliases[onUK.engineUser], profile.id)
+        XCTAssertEqual(aliases[onDefault.engineUser], "app")
+        XCTAssertEqual(json["appProfile"] as? String, "direct")
+
+        // Deleting the profile moves the group back to the default.
+        again.delete(id: profile.id)
+        XCTAssertNil(again.group(id: onUK.id)?.profileID)
+    }
+
+    func testChangingAGroupsCountryMovesItsTabs() {
+        let store = makeStore()
+        let profile = BrowsingProfile(name: "DE", country: "DE", kind: .socks5, host: "de.example", port: 1080)
+        store.network.profiles.add([profile])
+        var group = store.createGroup(name: "Berlin", colour: .green, profileID: nil)
+        let tab = store.selected!
+        XCTAssertEqual(tab.profileID, "direct")
+        _ = tab.webView
+        group.profileID = profile.id
+        store.updateGroup(group)
+        XCTAssertEqual(tab.profileID, profile.id)
+        XCTAssertEqual(tab.webViewGeneration, 1)
+        XCTAssertTrue(tab.webView.configuration.websiteDataStore.identifier == group.id)
+    }
+
+    func testMovingATabIntoAGroupAndDeletingTheGroup() async {
+        let store = makeStore()
+        let group = store.createGroup(name: "Shop", colour: .orange, profileID: nil)
+        let loose = store.newTab()
+        store.move(loose, to: group)
+        XCTAssertEqual(store.tabs(in: group).count, 2)
+        XCTAssertEqual(store.selected?.groupID, group.id)
+        await store.deleteGroup(group)
+        XCTAssertTrue(store.network.profiles.groups.isEmpty)
+        XCTAssertTrue(store.tabs.allSatisfy { $0.groupID == nil })
+        XCTAssertFalse(store.tabs.isEmpty)
+    }
+
+    func testEachPrivateTabHasItsOwnStore() {
+        let store = makeStore()
+        let a = store.newTab(isPrivate: true)
+        let b = store.newTab(isPrivate: true)
+        XCTAssertFalse(a.webView.configuration.websiteDataStore === b.webView.configuration.websiteDataStore)
+        XCTAssertFalse(a.webView.configuration.websiteDataStore.isPersistent)
+    }
+
+    func testAlwaysPrivateMakesNewTabsPrivate() {
+        let store = makeStore()
+        store.settings.alwaysPrivate = true
+        XCTAssertTrue(store.newDefaultTab().isPrivate)
+        // Closing the last tab opens a private one too.
+        store.closeAll(isPrivate: false)
+        store.closeAll(isPrivate: true)
+        XCTAssertEqual(store.selected?.isPrivate, true)
+    }
+
+    func testShieldsFollowSettings() {
+        let store = makeStore()
+        let tab = store.tabs[0]
+        XCTAssertTrue(tab.shieldsUp)
+        store.settings.blockTrackers = false
+        XCTAssertFalse(tab.shieldsUp)
+    }
+}
+
+private extension URL {
+    func contentsOfText() throws -> String { try String(contentsOf: self, encoding: .utf8) }
+}
