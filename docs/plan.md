@@ -59,11 +59,13 @@ More detail:
 - **Blocked count:** exact on Android and Windows. On iPhone, iPad and Mac it
   comes from a script the page can't see, so it is close, not exact.
 
-## Built, not yet run on a device
+## Built, not yet tried by a person
 
-About 15 branches were merged on 26 December 2026. Nobody has run the merged
-apps on a real phone, tablet, Mac or PC. Tests on a build computer don't show
-how these behave:
+About 15 branches were merged on 26 December 2026, and more on top of them.
+GitHub's computers build every app and run its tests: on iPhone and iPad
+simulators, an Android emulator, a Mac and a Windows computer. Nobody has used
+the merged apps on a real phone, tablet, Mac or PC. The automatic tests don't
+show how these behave:
 
 - iPhone and iPad: everything merged since the first test build of 13 December.
   That is cookie pop-ups, fingerprint protection, video ads, phishing
@@ -72,7 +74,10 @@ how these behave:
   another app opens, and being the default browser.
 - Android: the same list.
 - Mac: the whole app, with its Tor helper, windows, menus and sidebar.
-- Windows: the whole app. A build computer has started it once for 30 seconds.
+- Mac, with a signed app: saving server passwords in the keychain. GitHub's Mac
+  can't sign the app, so those four tests are skipped there.
+- Windows: the whole app. A build computer installs it, starts it and takes the
+  store pictures.
 - Video ads: tried only in a test page with a player that follows Google's
   guide, never on a real video site or on youtube.com, and never in Safari's
   engine.
