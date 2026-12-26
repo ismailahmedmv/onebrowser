@@ -179,7 +179,7 @@ func (f *fronts) accept(l net.Listener, user string) {
 }
 
 func (f *fronts) relay(c net.Conn, user string) {
-	defer c.Close()
+	defer closeGently(c)
 	if !f.track(c) {
 		writeError(c, http.StatusServiceUnavailable)
 		return
@@ -237,6 +237,19 @@ func (f *fronts) relay(c net.Conn, user string) {
 		tc.CloseWrite()
 	}
 	<-done
+}
+
+// closeGently ends a browser connection so the last answer arrives. Windows
+// resets a socket closed with request bytes still unread, and the browser
+// then sees "connection aborted" instead of the 503 or 407; so stop sending,
+// read what's left for a moment, then close.
+func closeGently(c net.Conn) {
+	if tc, ok := c.(*net.TCPConn); ok {
+		tc.CloseWrite()
+	}
+	c.SetReadDeadline(time.Now().Add(2 * time.Second))
+	io.Copy(io.Discard, io.LimitReader(c, maxHead))
+	c.Close()
 }
 
 func writeError(c net.Conn, code int) {
