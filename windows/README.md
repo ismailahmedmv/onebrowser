@@ -47,6 +47,9 @@ The Mac can't build it.
 - Block lists: bundled from `android/app/src/main/assets/`, then updated
   daily from the public onebrowser-lists repo (same files as Android), with the
   phishing list and remote switches.
+- Local ports: each asks for a password made fresh at every launch (realm
+  "One Browser <random>"), so other programs on the PC can't use them; tabs
+  answer the challenge in `BasicAuthenticationRequested`.
 - Page scripts: `tools/pagescripts/video-ads.js` (every site) and `youtube.js`
   (youtube.com only) for "Block video ads", copied in by the build script.
 
