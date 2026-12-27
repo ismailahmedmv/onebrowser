@@ -33,29 +33,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  engine:
-    # Any Xcode will do for this part, and these Macs are easier to get.
-    runs-on: macos-26
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: netcore/go.mod
-          cache-dependency-path: netcore/go.sum
-      # The app links the engine, which isn't in the repo.
-      - name: Network engine for iPhone, iPad and Mac
-        run: tools/build_netcore.sh ios
-      # A tar file, because the Mac framework has links that a zip loses.
-      - run: tar -czf engine.tar.gz -C ios/Frameworks Onecore.xcframework
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: engine
-          path: engine.tar.gz
-          retention-days: 1
-
   app:
-    needs: engine
     strategy:
       fail-fast: false
       matrix:
@@ -72,7 +50,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download "$GITHUB_RUN_ID" --name engine
+          gh run download 52083533754 --name engine
           mkdir -p ios/Frameworks
           tar -xzf engine.tar.gz -C ios/Frameworks
           command -v xcodegen >/dev/null || brew install xcodegen
@@ -87,6 +65,27 @@ jobs:
       - name: Click through the Mac window
         if: matrix.device == 'Mac'
         run: tools/test_mac_ui.sh "$RUNNER_TEMP/pictures"
+      - name: What the app logged about menus
+        if: matrix.device == 'Mac' && !cancelled()
+        run: log show --last 15m --predicate 'process == "PrivacyBrowser" AND (eventMessage CONTAINS[c] "menu" OR eventMessage CONTAINS[c] "duplicate" OR eventMessage CONTAINS[c] "key command")' --style compact | cut -c1-600 | awk '!s[substr($0,60)]++' | head -60
+      - name: Pictures in the log
+        if: matrix.device == 'Mac' && !cancelled()
+        run: |
+          cd "$RUNNER_TEMP/pictures" || exit 0
+          python3 - <<'PY'
+          import json,subprocess,base64
+          for t in json.load(open("manifest.json")):
+              for a in t["attachments"]:
+                  f,n=a["exportedFileName"],a["suggestedHumanReadableName"]
+                  if False:
+                      print("DIAG",t["testIdentifier"],n); print(open(f).read()[:9000])
+                  elif f.endswith((".png",".jpg",".jpeg")):
+                      subprocess.run(["sips","-Z","1300","-s","format","jpeg","-s","formatOptions","55",f,"--out","/tmp/p.jpg"],capture_output=True)
+                      b=base64.b64encode(open("/tmp/p.jpg","rb").read()).decode()
+                      print("PIC-BEGIN",n.replace(" ","_"))
+                      for k in range(0,len(b),4000): print(b[k:k+4000])
+                      print("PIC-END")
+          PY
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: matrix.device == 'Mac' && !cancelled()
         with:
