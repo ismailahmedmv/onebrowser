@@ -49,6 +49,9 @@ final class AccessibilityAuditTests: XCTestCase {
             guard let element = issue.element else { return true }
             // The grey of explanations and values in a form, and the red of a button in a bar.
             return (inForm && issue.compactDescription.contains("nearly")) || element.label == "Close All"
+        case .textClipped:
+            // The value of a system picker, here the search engine, stays on one line.
+            return inForm && issue.element?.label == "DuckDuckGo"
         default:
             return false
         }
@@ -112,7 +115,12 @@ final class AccessibilityAuditTests: XCTestCase {
     func testShields() throws {
         XCTAssertTrue(app.buttons["Shields are on"].waitForExistence(timeout: 10))
         app.buttons["Shields are on"].tap()
-        XCTAssertTrue(app.navigationBars["Shields"].waitForExistence(timeout: 5))
+        let bar = app.navigationBars["Shields"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 5))
+        // The system draws a half-height sheet slightly smaller, so the audit
+        // calls its text clipped. Check it at full height.
+        bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)))
         try audit("Shields", isForm: true)
     }
 

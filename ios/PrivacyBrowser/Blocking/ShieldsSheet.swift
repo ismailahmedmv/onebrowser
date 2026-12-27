@@ -64,10 +64,16 @@ struct ShieldsSheet: View {
                         dismiss()
                         showSettings = true
                     } label: {
-                        Label {
-                            // Blue text is hard to read on a half-height sheet.
-                            Text("Blocking Settings").foregroundStyle(Color.primary)
-                        } icon: { Image(systemName: "gearshape") }
+                        // Like the rows in Settings: blue text is hard to read on a half-height sheet.
+                        HStack {
+                            Text("Blocking Settings")
+                                .foregroundStyle(Color.primary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer()
+                            Image(systemName: "chevron.forward")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(Color.quietText)
+                        }
                     }
                 }
             }
