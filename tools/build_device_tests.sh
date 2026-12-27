@@ -28,6 +28,21 @@ PRODUCTS=$WORK/derived/Build/Products
 mkdir -p "$PACK/build/Release-iphoneos"
 cp "$PRODUCTS"/*.xctestrun "$PACK/build/"
 cp -R "$PRODUCTS"/Release-iphoneos/*.app "$PACK/build/Release-iphoneos/"
+# Both apps need Apple's test libraries inside. Xcode leaves them out of a
+# build that isn't signed, so put in what is missing.
+DEVELOPER=$(xcode-select -p)/Platforms/iPhoneOS.platform/Developer
+for app in "$PACK"/build/Release-iphoneos/*.app; do
+  mkdir -p "$app/Frameworks"
+  for library in "$DEVELOPER"/Library/Frameworks/{XCTest,XCUIAutomation,Testing}.framework \
+    "$DEVELOPER"/Library/Frameworks/_Testing_*.framework \
+    "$DEVELOPER"/Library/PrivateFrameworks/{XCTestCore,XCTestSupport,XCTAutomationSupport,XCUnit}.framework \
+    "$DEVELOPER"/usr/lib/{libXCTestBundleInject,libXCTestSwiftSupport,lib_TestingInterop}.dylib; do
+    [[ -e $library ]] || { echo "This Xcode has no $(basename "$library")"; continue; }
+    [[ -e $app/Frameworks/$(basename "$library") ]] || { cp -R "$library" "$app/Frameworks/"; echo "Added $(basename "$library") to $(basename "$app")"; }
+  done
+  # Only for building against them.
+  find "$app/Frameworks" \( -name Headers -o -name Modules -o -name '*.tbd' \) -prune -exec rm -rf {} +
+done
 mkdir "$PACK/signer"
 cp -R ios/DeviceSigner/Signer.xcodeproj ios/DeviceSigner/main.m "$PACK/signer/"
 cp tools/test_on_iphone.sh tools/device_test_report.py "$PACK/"
@@ -43,7 +58,12 @@ for app in "$PACK"/build/Release-iphoneos/*.app; do
   esac
 done
 [[ $(ls "$PACK"/build/*.xctestrun | wc -l) -eq 1 ]] || stop "Expected one .xctestrun file."
-plutil -p "$PACK"/build/*.xctestrun
+for app in "$PACK"/build/Release-iphoneos/*.app; do
+  echo "In $(basename "$app"): $(ls "$app/Frameworks" "$app/PlugIns" | tr '\n' ' ')"
+  for binary in "$app/$(plutil -extract CFBundleExecutable raw "$app/Info.plist")" "$app"/PlugIns/*.xctest/*Tests; do
+    otool -L "$binary" | grep -E '@rpath|Developer' || true
+  done
+done
 "$PACK/test_on_iphone.sh" --check
 
 tar -czf "$OUT" -C "$WORK" one-browser-iphone-test
