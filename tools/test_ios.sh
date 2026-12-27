@@ -42,10 +42,14 @@ print(udid)' "$WANT")
 
 DERIVED=$(mktemp -d /tmp/onebrowser-ios.XXXXXX)
 trap 'rm -rf "$DERIVED"' EXIT
+FLAGS=(-project ios/PrivacyBrowser.xcodeproj -scheme PrivacyBrowser
+  -destination "id=$SIMULATOR" -derivedDataPath "$DERIVED" -quiet)
+# Built before the simulator starts, so that the two don't slow each other down.
+xcodebuild build-for-testing "${FLAGS[@]}"
+xcrun simctl bootstatus "$SIMULATOR" -b > /dev/null
 RESULT=0
-xcodebuild test -project ios/PrivacyBrowser.xcodeproj -scheme PrivacyBrowser \
-  -destination "id=$SIMULATOR" -derivedDataPath "$DERIVED" \
-  -resultBundlePath "$DERIVED/tests.xcresult" ${ONLY[@]+"${ONLY[@]}"} -quiet || RESULT=$?
+xcodebuild test-without-building "${FLAGS[@]}" \
+  -resultBundlePath "$DERIVED/tests.xcresult" ${ONLY[@]+"${ONLY[@]}"} || RESULT=$?
 [[ ! -d $DERIVED/tests.xcresult ]] || tools/test_failures.sh "$DERIVED/tests.xcresult" || true
 [[ -z ${REPORT:-} || ! -d $DERIVED/tests.xcresult ]] || python3 -I tools/device_test_report.py "$DERIVED/tests.xcresult" "$REPORT" || true
 exit "$RESULT"

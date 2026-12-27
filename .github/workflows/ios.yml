@@ -23,6 +23,10 @@ on:
         description: Use the test copy (app.coralbrowser) with the tests for real iPhones, on a simulator
         type: boolean
         default: false
+      intel:
+        description: Test on GitHub's Intel Macs. Often a shorter wait, but iOS 26 and slower
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       device: { type: string, default: all }
@@ -39,8 +43,8 @@ concurrency:
 
 jobs:
   engine:
-    # Any Xcode will do for this part, and these Macs are easier to get.
-    runs-on: macos-26
+    # Any Xcode will do for this part, and the Intel Macs are easier to get.
+    runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -50,6 +54,8 @@ jobs:
           cache-dependency-path: netcore/go.sum
       # The app links the engine, which isn't in the repo.
       - name: Network engine for iPhone, iPad and Mac
+        env:
+          INTEL_SIMULATOR: ${{ inputs.intel && '1' || '' }}
         run: tools/build_netcore.sh ios
       # A tar file, because the Mac framework has links that a zip loses.
       - run: tar -czf engine.tar.gz -C ios/Frameworks Onecore.xcframework
@@ -70,8 +76,11 @@ jobs:
     # Tor's Swift package (CTor) needs Xcode 27; the macOS 15 and 26 runners stop
     # at 26. If GitHub has none free for 15 minutes the job is cancelled: use
     # "Re-run failed jobs".
-    runs-on: xcode-27
-    timeout-minutes: 60
+    # The Intel Macs have no Xcode 27, but the app builds there too, for iOS 26.
+    # Some screen tests run out of time there, so what counts for a merge or a
+    # release is a run without them.
+    runs-on: ${{ inputs.intel && !inputs.archive && 'macos-26-intel' || 'xcode-27' }}
+    timeout-minutes: ${{ inputs.intel && 120 || 60 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Get the network engine
@@ -81,7 +90,7 @@ jobs:
           gh run download "$GITHUB_RUN_ID" --name engine
           mkdir -p ios/Frameworks
           tar -xzf engine.tar.gz -C ios/Frameworks
-          command -v xcodegen >/dev/null || brew install xcodegen
+          tools/get_xcodegen.sh
       - name: Tor country files and built-in bridges
         run: tools/fetch_tor_assets.sh --missing
       - name: Build and test on the ${{ matrix.device }} simulator
@@ -95,7 +104,7 @@ jobs:
           tools/test_ios.sh "$DEVICE" ${tests[@]+"${tests[@]}"}
       # The App Store build is for real devices, so check that one too.
       - name: Build for real iPhones and iPads (not signed)
-        if: matrix.device == 'iPhone' && (inputs.tests == '' || inputs.archive) && !cancelled()
+        if: matrix.device == 'iPhone' && (inputs.tests == '' || inputs.archive) && !inputs.intel && !cancelled()
         run: |
           # Above every build number used before GitHub made them.
           tools/archive_ios.sh "$RUNNER_TEMP/OneBrowser.xcarchive" $((100 + GITHUB_RUN_NUMBER))
@@ -130,7 +139,7 @@ jobs:
           gh run download "$GITHUB_RUN_ID" --name engine
           mkdir -p ios/Frameworks
           tar -xzf engine.tar.gz -C ios/Frameworks
-          command -v xcodegen >/dev/null || brew install xcodegen
+          tools/get_xcodegen.sh
       - name: Tor country files and built-in bridges
         run: tools/fetch_tor_assets.sh --missing
       - name: Tor for the Mac app
@@ -154,7 +163,7 @@ jobs:
           gh run download "$GITHUB_RUN_ID" --name engine
           mkdir -p ios/Frameworks
           tar -xzf engine.tar.gz -C ios/Frameworks
-          command -v xcodegen >/dev/null || brew install xcodegen
+          tools/get_xcodegen.sh
       - name: Tor country files and built-in bridges
         run: tools/fetch_tor_assets.sh --missing
       - name: Build and pack
