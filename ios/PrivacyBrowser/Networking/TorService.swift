@@ -151,7 +151,8 @@ final class TorService {
             guard let file = configuration.controlPortFile, FileManager.default.fileExists(atPath: file.path),
                   configuration.cookie != nil else { continue }
             let candidate = TorController(controlPortFile: file)
-            if (try? candidate.connect()) != nil {
+            // Making it connects it already, and connecting twice is an error.
+            if candidate.isConnected || (try? candidate.connect()) != nil {
                 connected = candidate
                 break
             }

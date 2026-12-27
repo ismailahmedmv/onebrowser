@@ -41,7 +41,13 @@ done
 
 # Trust the lab's certificates: once for web pages, once for the engine, which
 # is written in Go and reads its own folder.
-"$ADB" root >/dev/null; sleep 3; "$ADB" wait-for-device
+# Just after starting, the emulator can still drop the connection.
+for _ in $(seq 10); do
+  "$ADB" wait-for-device
+  "$ADB" root >/dev/null 2>&1 || true
+  sleep 3
+  [[ $("$ADB" shell id -u 2>/dev/null | tr -d '\r') == 0 ]] && break
+done
 HASH=$(openssl x509 -inform PEM -subject_hash_old -noout -in "$LAB_DIR/ca.pem")
 "$ADB" push "$LAB_DIR/ca.pem" "/data/local/tmp/$HASH.0" >/dev/null
 for folder in /data/misc/user/0/cacerts-added /data/misc/keychain/certs-added; do

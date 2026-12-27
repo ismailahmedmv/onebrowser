@@ -120,9 +120,27 @@ final class TunnelUITests: XCTestCase {
         for _ in 0..<12 where !(element.exists && element.isHittable) { app.swipeUp(velocity: .slow) }
     }
 
-    private func openSettings(_ row: String) {
+    /// Moves an open menu's list by a bit, without a fling.
+    private func scrollMenu(down: Bool) {
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: down ? 0.7 : 0.5))
+        let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: down ? 0.5 : 0.7))
+        from.press(forDuration: 0.01, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.1)
+    }
+
+    /// Opens the More menu and chooses from it. On a page the menu is longer
+    /// than the screen has room for, so the item may need scrolling to.
+    private func tapInMenu(_ item: XCUIElement, _ name: String) {
         tap(app.buttons["More"], "More")
-        tap(app.buttons["Settings"], "Settings")
+        if !item.waitForExistence(timeout: 3) {
+            for down in [false, false, false, true, true, true, true, true] where !(item.exists && item.isHittable) {
+                scrollMenu(down: down)
+            }
+        }
+        tap(item, name)
+    }
+
+    private func openSettings(_ row: String) {
+        tapInMenu(app.buttons["Settings"], "Settings")
         _ = app.navigationBars["Settings"].waitForExistence(timeout: 10)
         let entry = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", row)).firstMatch
         scrollTo(entry)
@@ -192,15 +210,13 @@ final class TunnelUITests: XCTestCase {
     }
 
     private func chooseProfile(_ name: String) {
-        tap(app.buttons["More"], "More")
-        tap(button("Profile: "), "Profile")
+        tapInMenu(button("Profile: "), "Profile")
         tap(app.buttons.matching(NSPredicate(format: "label ENDSWITH %@ AND NOT label BEGINSWITH 'Profile'", " " + name)).firstMatch, name)
         Thread.sleep(forTimeInterval: 1)
     }
 
     private func newTab(isPrivate: Bool = false) {
-        tap(app.buttons["More"], "More")
-        tap(app.buttons[isPrivate ? "New Private Tab" : "New Tab"], "New Tab")
+        tapInMenu(app.buttons[isPrivate ? "New Private Tab" : "New Tab"], "New Tab")
         Thread.sleep(forTimeInterval: 1)
     }
 
@@ -401,8 +417,7 @@ final class TunnelUITests: XCTestCase {
             check(waitFor(30) { self.events(after: start).contains { $0.path == "/file.bin" } }, "\(name): a file is asked for")
             Thread.sleep(forTimeInterval: 3)
             checkOnlyThrough(name, after: start, "-\(id).lab.test", "\(name): a download")
-            tap(app.buttons["More"], "More")
-            tap(app.buttons["Bookmarks, History and Downloads"], "Library")
+            tapInMenu(app.buttons["Bookmarks, History and Downloads"], "Library")
             let tab = button("Downloads")
             if tab.waitForExistence(timeout: 5) { tab.tap() }
             check(anything("file").waitForExistence(timeout: 5), "\(name): the file is in Downloads")
@@ -514,8 +529,9 @@ final class TunnelUITests: XCTestCase {
         for (name, code) in [("Germany", "DE"), ("Netherlands", "NL")] {
             openSettings("Tor")
             tap(button("Exit Country"), "Exit Country")
-            let choice = button(name)
-            for _ in 0..<25 where !(choice.exists && choice.isHittable) { app.swipeUp(velocity: .fast) }
+            // Not "Caribbean Netherlands".
+            let choice = app.buttons.matching(NSPredicate(format: "label MATCHES %@", "[^A-Za-z]+" + name)).firstMatch
+            for step in 0..<90 where !(choice.exists && choice.isHittable) { scrollMenu(down: step < 45) }
             tap(choice, name)
             _ = waitForTor(120)
             closeSettings(from: "Tor")
