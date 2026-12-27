@@ -16,7 +16,7 @@ internal static class AboutDialog
         catch (Core.Network.EngineException) { }
         panel.Children.Add(new TextBlock { Text = $"One Browser {version}", Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"] });
         panel.Children.Add(Ui.Note($"Network engine {engine}. Pages are shown by Microsoft Edge WebView2."));
-        panel.Children.Add(Ui.Note("One Browser collects no data about you. Nothing you browse is sent to us; country profiles use servers you add yourself. Microsoft SmartScreen (on unless you turn it off in Settings) sends the sites you open to Microsoft to check them. If you turn on crash reports in Settings, crash details (never sites, servers or anything you type) go to the developer to fix bugs."));
+        panel.Children.Add(Ui.Note("One Browser collects no data about you. Nothing you browse is sent to us; country profiles use servers you add yourself. Microsoft SmartScreen (on unless you turn it off in Settings) sends the sites you open to Microsoft to check them. One Browser sends no crash reports itself; if it crashes, Windows may tell Microsoft, depending on your diagnostic data setting, and the developer sees only a summary."));
         panel.Children.Add(Ui.Note("Ad and tracker blocking uses EasyList and EasyPrivacy by The EasyList authors (https://easylist.to), under the Creative Commons Attribution-ShareAlike 3.0 license."));
         panel.Children.Add(Ui.Note("Tor comes from The Tor Project (https://www.torproject.org) under the BSD 3-Clause license. Tor is a trademark of The Tor Project. One Browser is not endorsed or sponsored by, or affiliated with, the Tor Project."));
 
