@@ -10,7 +10,7 @@ ADDRESS=$(ipconfig getifaddr "$DEVICE")
 SERVICE=$(networksetup -listnetworkserviceorder | grep -B1 "Device: $DEVICE)" | head -1 | sed 's/^([0-9*]*) //')
 UPSTREAM=$(scutil --dns | awk '/nameserver\[0\]/ {print $3; exit}')
 echo "$DEVICE ($SERVICE) at $ADDRESS, DNS $UPSTREAM"
-start_lab "$ADDRESS" 0.0.0.0:53 "$UPSTREAM:53"
+start_lab "$ADDRESS" 0.0.0.0 0.0.0.0:53 "$UPSTREAM:53"
 sudo networksetup -setdnsservers "$SERVICE" 127.0.0.1
 trap 'sudo networksetup -setdnsservers "$SERVICE" empty; grep "^SAY " "$LAB_LOG" | cut -c5-' EXIT
 sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder || true

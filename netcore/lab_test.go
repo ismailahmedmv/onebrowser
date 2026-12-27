@@ -762,13 +762,15 @@ func startLab(host, bind string, webPort, tlsPort, controlPort int) (*lab, error
 }
 
 // TestLab runs the lab until it's stopped. The scripts in tools/tunnels start
-// it; LAB_HOST is this computer's address as the app sees it.
+// it; LAB_HOST is this computer's address as the app sees it, LAB_BIND the one
+// to listen on.
 func TestLab(t *testing.T) {
 	dir := os.Getenv("LAB_DIR")
 	if dir == "" {
 		t.Skip("started by the scripts in tools/tunnels")
 	}
-	b, err := startLab(os.Getenv("LAB_HOST"), "0.0.0.0", 80, 443, 8900)
+	bind := os.Getenv("LAB_BIND")
+	b, err := startLab(os.Getenv("LAB_HOST"), bind, 80, 443, 8900)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -778,7 +780,7 @@ func TestLab(t *testing.T) {
 	}
 	go b.serveDNS(dns, os.Getenv("LAB_UPSTREAM_DNS"))
 	for port, what := range map[string]string{"3478": "stun", "443": "quic"} {
-		pc, err := net.ListenPacket("udp", net.JoinHostPort("0.0.0.0", port))
+		pc, err := net.ListenPacket("udp", net.JoinHostPort(bind, port))
 		if err != nil {
 			t.Fatal(err)
 		}

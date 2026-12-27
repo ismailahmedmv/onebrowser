@@ -17,8 +17,10 @@ APP=app.onebrowser
 
 (cd android && ./gradlew --no-daemon -q :app:assembleDebug :app:assembleDebugAndroidTest)
 
-# 10.0.2.2 is this computer, seen from the emulator.
-start_lab 10.0.2.2 127.0.0.1:53 "$(awk '/^nameserver/ && $2 !~ /^127/ {print $2; exit}' /run/systemd/resolve/resolv.conf):53"
+# 10.0.2.2 is this computer, seen from the emulator: its 127.0.0.1. Not every
+# address, because some of GitHub's machines have a service of their own on
+# 127.0.0.2:443.
+start_lab 10.0.2.2 127.0.0.1 127.0.0.1:53 "$(awk '/^nameserver/ && $2 !~ /^127/ {print $2; exit}' /run/systemd/resolve/resolv.conf):53"
 
 ANDROID_AVD_HOME=$(mktemp -d)
 export ANDROID_AVD_HOME

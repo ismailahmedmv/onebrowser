@@ -31,7 +31,7 @@ New-Item -ItemType Directory -Force $labDir | Out-Null
 Push-Location (Join-Path $Root 'netcore')
 go test -c -o "$labDir/lab.exe" .
 if ($LASTEXITCODE) { throw 'The test servers did not build' }
-$env:LAB_DIR = $labDir; $env:LAB_HOST = $address; $env:LAB_DNS = '127.0.0.1:53'; $env:LAB_UPSTREAM_DNS = "${upstream}:53"
+$env:LAB_DIR = $labDir; $env:LAB_HOST = $address; $env:LAB_BIND = '0.0.0.0'; $env:LAB_DNS = '127.0.0.1:53'; $env:LAB_UPSTREAM_DNS = "${upstream}:53"
 $servers = Start-Process "$labDir/lab.exe" -ArgumentList '-test.run', 'TestLab$', '-test.timeout', '0' -PassThru -NoNewWindow `
   -RedirectStandardOutput "$labDir/lab.log" -RedirectStandardError "$labDir/lab.err"
 Pop-Location
