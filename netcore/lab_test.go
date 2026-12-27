@@ -73,6 +73,8 @@ type labExit struct {
 	Link    string `json:"link"`
 	Key     string `json:"key,omitempty"`     // SSH private key
 	HostKey string `json:"hostKey,omitempty"` // SSH server key
+	// The profile as the apps save it, for tests that can't use their screens.
+	Profile *Profile `json:"profile"`
 
 	port  int
 	start func() (stop func(), err error)
@@ -747,6 +749,14 @@ func startLab(host, bind string, webPort, tlsPort, controlPort int) (*lab, error
 		keep(add(v.name, v.country,
 			func(port int) string { return fmt.Sprintf("vless://%s@%s:%d?%s", testUUID, host, port, q.Encode()) },
 			func(port int, site string) (func(), error) { return startXray(bind, port, v.flow, stream, site) }))
+	}
+	for _, x := range b.exits {
+		p, err := parseLink(x.Link)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", x.Name, err)
+		}
+		p.ID, p.SSHPrivateKey, p.SSHHostKey = x.Name, x.Key, x.HostKey
+		x.Profile = p
 	}
 	return b, errors.Join(errs...)
 }

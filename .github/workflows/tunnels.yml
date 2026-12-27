@@ -11,7 +11,7 @@ on:
         description: Tests to run, such as t06_leaks on Android or test06Leaks on iPhone (empty for all)
         default: ""
       app:
-        description: all, android, iphone or mac
+        description: all, android, iphone, mac or windows
         default: all
   push:
     branches: [tunnel-tests]
@@ -108,3 +108,24 @@ jobs:
           ONLY="$ONLY $(sed -n 's/.*\[mac \([^]]*\)\].*/\1/p' <<< "$MESSAGE")"
           read -ra tests <<< "$ONLY"
           tools/tunnels/mac.sh ${tests[@]+"${tests[@]}"}
+
+  windows:
+    name: Windows
+    if: ${{ contains(github.event.head_commit.message, '[windows') || inputs.app == 'all' || inputs.app == 'windows' }}
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: netcore/go.mod
+          cache-dependency-path: netcore/go.sum
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: windows/global.json
+      - name: Build the app
+        shell: pwsh
+        run: ./tools/build_windows.ps1 -SkipMsix -SkipTests
+      - name: Tunnel tests in the Windows app
+        shell: pwsh
+        run: ./tools/tunnels/windows.ps1
