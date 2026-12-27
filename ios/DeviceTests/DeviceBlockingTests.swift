@@ -58,6 +58,14 @@ final class DeviceBlockingTests: DeviceTestCase {
     /// The pop-up must show with the setting off, or the site proves nothing.
     func testCookiePopupsAreRejected() throws {
         let accept = "(?i)(^|\\n)(allow all|accept all|accept all cookies|allow all cookies|accept|agree|i agree|accept cookies)(\\n|$)"
+        // Some of these sites show pictures of cookie pop-ups, with an "Accept" of
+        // their own, so a pop-up here also has to say that it's about cookies.
+        let about = "(?i)(we|site|website|partners)[^\\n]{0,80} us(e|es|ing) [^\\n]{0,40}cookies|cookies (and|or) (similar|other)"
+        func popUp(_ text: String) -> Bool { firstMatch(accept, in: text) != nil && firstMatch(about, in: text) != nil }
+        func nearCookies(_ text: String) -> String {
+            text.components(separatedBy: "\n").filter { $0.range(of: "cookie|accept|reject", options: [.regularExpression, .caseInsensitive]) != nil }
+                .prefix(8).map { String($0.prefix(120)) }.joined(separator: " | ")
+        }
         var tried: [String] = []
         var proven = 0
         for site in ["www.onetrust.com", "www.iubenda.com/en/", "stackoverflow.com", "www.cookiebot.com/en/"] where proven < 2 {
@@ -66,20 +74,24 @@ final class DeviceBlockingTests: DeviceTestCase {
             closeSettings()
             open(site)
             sleep(6)
-            let shows = firstMatch(accept, in: pageText) != nil
+            let before = pageText
+            let shows = popUp(before)
             shot("\(site.prefix(while: { $0 != "/" })) setting off")
             // Starting fresh turns the setting on again, as it is for everyone.
             // Some of these pages are too heavy to tap through the menu.
             app.terminate()
             launch(reset: true)
             if !onStartPage(wait: 8) { clearEverything() }
-            guard shows else { tried.append("\(site) showed no cookie pop-up"); continue }
+            guard shows else { tried.append("\(site) showed no cookie pop-up. Its words: \(nearCookies(before))"); continue }
             open(site)
-            sleep(8)
-            let left = firstMatch(accept, in: pageText)
+            // The app looks for a pop-up for 10 seconds after the page is there.
+            var after = pageText
+            let end = Date().addingTimeInterval(20)
+            while popUp(after), Date() < end { sleep(2); after = pageText }
+            let left = popUp(after)
             shot("\(site.prefix(while: { $0 != "/" })) setting on")
-            note("\(site): pop-up with the setting off, \(left == nil ? "none" : "still there") with it on")
-            XCTAssertNil(left, "The cookie pop-up on \(site) is still there")
+            note("\(site): pop-up with the setting off, \(left ? "still there" : "none") with it on\nOff: \(nearCookies(before))\nOn: \(nearCookies(after))")
+            XCTAssertFalse(left, "The cookie pop-up on \(site) is still there")
             app.terminate()
             launch(reset: true)
             if !onStartPage(wait: 8) { clearEverything() }
