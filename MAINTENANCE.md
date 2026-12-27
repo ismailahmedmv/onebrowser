@@ -88,8 +88,9 @@ release to the public.
 ## TestFlight
 
 **TestFlight** (Actions tab > TestFlight > Run workflow) builds the iPhone and
-iPad app from `main` and runs its tests on both simulators. If they all pass, one
-last job signs the app and sends it to TestFlight. Nobody has to approve it. It is
+iPad app from `main`, runs their tests, and signs and sends the app to TestFlight
+if they pass. Then it does the same for the Mac app, also when the phones failed. On a Mac, TestFlight shows the Mac
+app once there is one; before that it offers the iPad app. Nobody has to approve it. It is
 free, and needs no Mac of your own.
 
 The build is for testers in the team only (`testFlightInternalTestingOnly`).

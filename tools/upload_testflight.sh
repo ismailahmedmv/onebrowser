@@ -1,5 +1,6 @@
 #!/bin/bash
-# Signs the archive that tools/archive_ios.sh made and sends it to TestFlight:
+# Signs the archive that tools/archive_ios.sh or tools/archive_mac.sh made and
+# sends it to TestFlight:
 #   tools/upload_testflight.sh OneBrowser.xcarchive
 #   tools/upload_testflight.sh --check OneBrowser.xcarchive    only the checks, without a key
 # The build is for testers in the team only. Apple won't give it to outside
@@ -21,14 +22,24 @@ ARCHIVE=${1:?the archive to upload}
 # The archive comes from a computer that ran other people's build code, and the
 # key works for every app of the team. So sign One Browser, and nothing else.
 APP=$ARCHIVE/Products/Applications/PrivacyBrowser.app
-[[ -f $APP/Info.plist ]] || stop "There is no archive of One Browser at $ARCHIVE."
+INFO=$APP/Info.plist
+# A Mac app keeps everything in Contents, and holds the Tor Project's tor.
+MAC=
+if [[ -d $APP/Contents ]]; then MAC=1; INFO=$APP/Contents/Info.plist; fi
+[[ -f $INFO ]] || stop "There is no archive of One Browser at $ARCHIVE."
 [[ $(ls "$ARCHIVE/Products/Applications") == PrivacyBrowser.app &&
   $(plutil -extract ApplicationProperties.ApplicationPath raw "$ARCHIVE/Info.plist") == Applications/PrivacyBrowser.app &&
-  $(plutil -extract CFBundleIdentifier raw "$APP/Info.plist") == app.onebrowser ]] ||
+  $(plutil -extract CFBundleIdentifier raw "$INFO") == app.onebrowser ]] ||
   stop "The archive holds something other than One Browser."
 # Everything the app needs is built into it. App Store Connect also refuses
 # frameworks that weren't signed in the archive.
 NESTED=$(find "$APP" \( -name '*.framework' -o -name '*.dylib' -o -name '*.appex' -o -name '*.app' \) ! -path "$APP")
+if [[ $MAC ]]; then
+  # Its own signature, but only on tor and the library tor comes with.
+  NESTED=$(grep -vxE "$APP/Contents/MacOS/libevent[-0-9.a-z]*\.dylib" <<< "$NESTED" || true)
+  PROGRAMS=$(find "$APP/Contents/MacOS" -type f ! -name '*.dylib' -exec basename {} \; | sort | xargs)
+  [[ $PROGRAMS == "PrivacyBrowser tor" ]] || stop "The Mac app holds other programs than it should: $PROGRAMS"
+fi
 [[ -z $NESTED ]] || stop "The app has code inside it that needs its own signature: $NESTED"
 
 # An option that Xcode no longer knows could be left out without a word.
@@ -74,7 +85,7 @@ if ! xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportPath "$WORK/export
   -authenticationKeyIssuerID "$ASC_ISSUER_ID" > "$WORK/log" 2>&1; then
   echo "Apple didn't take the build:" >&2
   { grep -iE 'error|ITMS-|NSLocalized|suggestion' "$WORK/log" || tail -n 20 "$WORK/log"; } |
-    sed -E -e 's/(Apple|iPhone|iOS) (Distribution|Development|Developer|Team Provisioning Profile): [^"()]*/\1 \2: … /g' \
+    sed -E -e 's/(Apple|iPhone|iOS|Mac|3rd Party Mac) (Distribution|Installer|Developer Installer|Development|Developer|Team Provisioning Profile): [^"()]*/\1 \2: … /g' \
       -e 's/([Tt]eam) "[^"]*"/\1 "…"/g' -e 's/[[:alnum:]._%+-]+@[[:alnum:].-]+/…/g' -e "s/$ASC_KEY_ID/…/g" -e "s/$ASC_ISSUER_ID/…/g" |
     awk '!seen[$0]++ && ++n <= 40' >&2 || true
   if grep -qi 'cloud signing permission\|cloud-managed distribution' "$WORK/log"; then

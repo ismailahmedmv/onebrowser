@@ -16,7 +16,7 @@ on:
         description: Only these tests (for iPhone and iPad), such as PrivacyBrowserUITests/BrowserUITests
         default: ""
       archive:
-        description: iPhone and iPad only, and keep the unsigned app for TestFlight
+        description: Keep the unsigned app for TestFlight (all means iPhone and iPad here, ask for the Mac apart)
         type: boolean
         default: false
   workflow_call:
@@ -53,6 +53,8 @@ jobs:
         with:
           name: engine
           path: engine.tar.gz
+          # TestFlight uses this workflow twice in one run: phones, then the Mac.
+          overwrite: true
           retention-days: 1
 
   app:
@@ -98,7 +100,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: matrix.device == 'iPhone' && inputs.archive
         with:
-          name: archive
+          name: archive-iPhone
           path: archive.tar.gz
           if-no-files-found: error
           # Long enough to repeat a failed upload without building again.
@@ -110,8 +112,8 @@ jobs:
     # After the iPhone and iPad, also when one of them failed: the Mac's own result
     # is still worth having, and theirs keeps the run red.
     if: >-
-      !cancelled() && needs.engine.result == 'success' && !inputs.archive &&
-      (inputs.device == 'all' || inputs.device == 'Mac')
+      !cancelled() && needs.engine.result == 'success' &&
+      (inputs.device == 'Mac' || inputs.device == 'all' && !inputs.archive)
     # As above.
     runs-on: xcode-27
     timeout-minutes: 60
@@ -139,4 +141,18 @@ jobs:
           name: mac-pictures
           path: ${{ runner.temp }}/pictures
           if-no-files-found: ignore
+          retention-days: 5
+      - name: Mac app for TestFlight (not signed by Apple)
+        if: inputs.archive
+        run: |
+          tools/archive_mac.sh "$RUNNER_TEMP/OneBrowser.xcarchive" $((100 + GITHUB_RUN_NUMBER))
+          tools/upload_testflight.sh --check "$RUNNER_TEMP/OneBrowser.xcarchive"
+          tar -czf archive.tar.gz -C "$RUNNER_TEMP" OneBrowser.xcarchive
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.archive
+        with:
+          name: archive-Mac
+          path: archive.tar.gz
+          if-no-files-found: error
+          # As above.
           retention-days: 5
