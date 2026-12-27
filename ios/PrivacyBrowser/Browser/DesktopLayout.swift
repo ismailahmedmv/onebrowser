@@ -86,6 +86,7 @@ private struct DesktopToolbar: View {
                 .menuIndicator(.hidden)
                 .menuStyle(.button)
                 .help("More")
+                .accessibilityLabel("More")
         }
         .buttonStyle(DesktopButtonStyle())
         .padding(.horizontal, 6)

@@ -66,7 +66,9 @@ final class DesktopLayoutTests: XCTestCase {
         XCTAssertTrue(app.buttons["Close Private Tab"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Close Private Tab"].isHittable, "The selected tab isn't in view")
         keepPicture("private")
-        app.buttons["More"].firstMatch.click()
+        // By its place, because macOS gives a SwiftUI menu's button no name.
+        let window = app.windows.firstMatch
+        window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: window.frame.width - 22, dy: 56)).click()
         XCTAssertTrue(app.menuItems["Settings"].firstMatch.waitForExistence(timeout: 5), "The More menu didn't open")
         let screen = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         screen.name = "menu"
