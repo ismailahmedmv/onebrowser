@@ -19,8 +19,8 @@ Outputs in `windows/out/`:
   (WebView2 is part of Windows 10 and 11).
 - `msix/.../*.msixupload`: upload this in Partner Center. The Store app is
   "One Browser - Private & Fast" (Store ID 9MZQ218K8M7H, publisher DELEVANCE);
-  its identity is already in `OneBrowser/Package.appxmanifest`. Pass
-  `-Version` (e.g. 1.0.1.0) for each new upload.
+  its identity is already in `OneBrowser/Package.appxmanifest`. Its
+  version is set by each release (MAINTENANCE.md, "A new version for testers").
 
 Needs Go (the version in `netcore/go.mod`), the .NET 10 SDK, and Visual
 Studio 2022 or newer with "Windows application development" for the MSIX.
