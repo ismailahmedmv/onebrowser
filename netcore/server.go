@@ -19,7 +19,9 @@ import (
 
 const (
 	dialTimeout = 25 * time.Second
-	idleTimeout = 5 * time.Minute
+	// Tor may have to build a new path first, or look up an onion site.
+	torDialTimeout = 90 * time.Second
+	idleTimeout    = 5 * time.Minute
 )
 
 // handshakeTimeout is how long a web view may take to sign in. Shorter in tests.
@@ -299,8 +301,9 @@ func (e *engine) handleSOCKS(c net.Conn, br *bufio.Reader) {
 	}
 	addr := net.JoinHostPort(host, strconv.Itoa(int(binary.BigEndian.Uint16(portBytes[:]))))
 
-	ctx, cancel := context.WithTimeout(context.Background(), dialTimeout)
-	c.SetDeadline(time.Now().Add(dialTimeout + time.Second))
+	patience := e.patience(profile, host)
+	ctx, cancel := context.WithTimeout(context.Background(), patience)
+	c.SetDeadline(time.Now().Add(patience + time.Second))
 	route := e.currentRoute(profile, host)
 	upstream, err := e.dial(ctx, profile, addr)
 	cancel()
@@ -430,8 +433,9 @@ func (e *engine) handleConnect(c net.Conn, br *bufio.Reader, req *http.Request, 
 		addr = net.JoinHostPort(addr, "443")
 	}
 	host, _, _ := net.SplitHostPort(addr)
-	ctx, cancel := context.WithTimeout(context.Background(), dialTimeout)
-	c.SetDeadline(time.Now().Add(dialTimeout + time.Second))
+	patience := e.patience(profile, host)
+	ctx, cancel := context.WithTimeout(context.Background(), patience)
+	c.SetDeadline(time.Now().Add(patience + time.Second))
 	route := e.currentRoute(profile, host)
 	upstream, err := e.dial(ctx, profile, addr)
 	cancel()
@@ -453,7 +457,8 @@ func (e *engine) forwardTransport(profile string) *http.Transport {
 	return &http.Transport{
 		Proxy: nil,
 		DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
-			ctx, cancel := context.WithTimeout(ctx, dialTimeout)
+			host, _, _ := net.SplitHostPort(addr)
+			ctx, cancel := context.WithTimeout(ctx, e.patience(profile, host))
 			defer cancel()
 			return e.dial(ctx, profile, addr)
 		},

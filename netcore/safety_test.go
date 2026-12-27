@@ -946,6 +946,29 @@ func TestClosingOneProfilesConnections(t *testing.T) {
 	openTunnel(t, port, "ssh", addr)
 }
 
+// An onion site can take Tor over 25 seconds to find, so Tor gets longer.
+func TestTorGetsLongerToConnect(t *testing.T) {
+	cfg := baseConfig()
+	cfg.AppProfile = "tor"
+	cfg.Profiles = append(cfg.Profiles, Profile{ID: "tor", Kind: KindTor})
+	cfg.Rules = append(cfg.Rules, Rule{Site: "ruled.test", ProfileID: "tor"})
+	x, _ := startEngine(t, cfg, nil)
+	for _, c := range []struct {
+		user, host string
+		want       time.Duration
+	}{
+		{"tor", "site.test", torDialTimeout},
+		{AppUser, "site.test", torDialTimeout},
+		{"direct", "ruled.test", torDialTimeout},
+		{"direct", "site.test", dialTimeout},
+		{"nobody", "site.test", dialTimeout},
+	} {
+		if got := x.e.patience(c.user, c.host); got != c.want {
+			t.Errorf("%s to %s: %v, want %v", c.user, c.host, got, c.want)
+		}
+	}
+}
+
 func TestApplyingTheSameConfigIsHarmless(t *testing.T) {
 	tg := newTarget(t)
 	var queries atomic.Int64

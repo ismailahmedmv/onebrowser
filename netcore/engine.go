@@ -184,6 +184,18 @@ func (e *engine) currentRoute(user, host string) string {
 	return e.routeKeys[target]
 }
 
+// patience is how long a connection from user to host may take to open.
+func (e *engine) patience(user, host string) time.Duration {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	if p := e.profiles[e.resolveLocked(user)]; p != nil {
+		if t := e.profiles[pickRoute(e.cfg, p, host)]; t != nil && t.Kind == KindTor {
+			return torDialTimeout
+		}
+	}
+	return dialTimeout
+}
+
 // outbound returns the profile's outbound, making it on first use.
 func (e *engine) outbound(ctx context.Context, id string) (Outbound, *Profile, error) {
 	e.mu.RLock()
@@ -338,7 +350,7 @@ func (e *engine) dial(ctx context.Context, id, addr string) (net.Conn, error) {
 	}
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, dialTimeout)
+		ctx, cancel = context.WithTimeout(ctx, e.patience(id, host))
 		defer cancel()
 	}
 	ctx, cancel := context.WithCancel(ctx)
