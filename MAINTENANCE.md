@@ -306,7 +306,8 @@ iPhone, iPad and Mac. Apple-silicon Macs only (macOS 14 or later).
 
 **Build:** `tools/build_mac.sh` (or `tools/build_mac.sh archive`). It fetches
 the engine and tor if missing, builds, runs the unit tests on the Mac and
-deletes its build folder afterwards.
+deletes its build folder afterwards. `tools/test_mac_ui.sh` then clicks through
+the window and measures its spacing.
 
 **What's Mac-specific, and where:**
 - `ios/project.yml`: `SUPPORTS_MACCATALYST`, device family 6 (Mac interface),
@@ -317,8 +318,9 @@ deletes its build folder afterwards.
   (required by the Mac App Store), network client and server (the engine
   listens on 127.0.0.1), ~/Downloads, uploads, camera, mic, location.
 - Menus and shortcuts: `App/BrowserCommands.swift`. Windows: `App/BrowserWindow.swift`
-  (each window has its own TabStore and its own saved-tabs file). Sidebar:
-  `Browser/TabSidebar.swift`. Downloads go to ~/Downloads (`DownloadStore.folder`).
+  (each window has its own TabStore and its own saved-tabs file). Layout:
+  `Browser/DesktopLayout.swift` and `DesktopTabStrip.swift`, also used when the
+  iPad app runs on a Mac. Downloads go to ~/Downloads (`DownloadStore.folder`).
 - App icon: `AppIcon-Mac-*.png` in the AppIcon set, made from AppIcon-1024.png.
 
 **Tor on Mac.** Tor.framework has no Mac Catalyst build, so on Mac the
