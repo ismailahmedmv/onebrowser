@@ -2,12 +2,12 @@ name: TestFlight
 
 # Builds the iPhone and iPad app from main, runs its tests, and sends it to
 # TestFlight for testers in the team only. To start it: Actions tab > TestFlight >
-# Run workflow. When the tests have passed, GitHub asks the owner to approve the
-# upload. Setting up: MAINTENANCE.md, "TestFlight".
+# Run workflow. The upload starts by itself when the tests have passed. Setting up:
+# MAINTENANCE.md, "TestFlight".
 #
 # The Apple key is in the environment "testflight". Only the last job can read it,
-# only after that approval, and only on main: not a pull request, a fork, or the
-# jobs that run other people's code.
+# only after the tests, and only on main: not a pull request, a fork, or the jobs
+# that run other people's code.
 on:
   workflow_dispatch:
 
@@ -33,12 +33,6 @@ jobs:
           stop() { echo "::error::$1 See MAINTENANCE.md, \"TestFlight\"."; exit 1; }
           [[ $GITHUB_REF == refs/heads/main ]] || stop "TestFlight builds are made from main only."
           gh api "$ENVIRONMENT" > environment.json || stop "There is no environment called testflight."
-          jq -e 'any(.protection_rules[]; .type == "required_reviewers" and (.reviewers | length) > 0)' environment.json > /dev/null ||
-            stop "The environment testflight has no required reviewer."
-          case $(jq .can_admins_bypass environment.json) in
-            true) stop "The environment testflight lets administrators skip the approval." ;;
-            null) echo "::warning::GitHub didn't say whether administrators can skip the approval." ;;
-          esac
           jq -e '.deployment_branch_policy.custom_branch_policies == true' environment.json > /dev/null ||
             stop "The environment testflight isn't limited to main."
           [[ $(gh api "$ENVIRONMENT/deployment-branch-policies" --jq '[.branch_policies[].name] | join(" ")') == main ]] ||
@@ -58,7 +52,7 @@ jobs:
     name: Sign and upload
     needs: tests
     # The same Macs as in ios.yml. If none is free for 15 minutes the job is
-    # cancelled: use "Re-run failed jobs", and approve again.
+    # cancelled: use "Re-run failed jobs".
     runs-on: xcode-27
     timeout-minutes: 30
     environment: testflight

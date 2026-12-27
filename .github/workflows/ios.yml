@@ -106,5 +106,5 @@ jobs:
           name: archive
           path: archive.tar.gz
           if-no-files-found: error
-          # Long enough to approve the upload.
+          # Long enough to repeat a failed upload without building again.
           retention-days: 5

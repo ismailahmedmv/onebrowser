@@ -36,44 +36,43 @@ workflow):
 They sign nothing with the store keys and upload nothing to a store. What they
 print and the builds they keep can be read by anyone.
 
-- **TestFlight:** the only one that signs and uploads, and only after the
-  owner approves that run (below).
+- **TestFlight:** the only one that signs and uploads, and only from `main` after
+  the tests pass (below).
 
 In onebrowser-lists, **Rebuild lists** runs by itself every Monday.
 
 ## TestFlight
 
 **TestFlight** (Actions tab > TestFlight > Run workflow) builds the iPhone and
-iPad app from `main`, runs its tests on both simulators, and then waits. GitHub
-asks the owner to approve: open the run > Review deployments > testflight >
-Approve and deploy. Only then does one last job sign the app and send it to
-TestFlight. It is free, and needs no Mac of your own.
+iPad app from `main` and runs its tests on both simulators. If they all pass, one
+last job signs the app and sends it to TestFlight. Nobody has to approve it. It is
+free, and needs no Mac of your own.
 
 The build is for testers in the team only (`testFlightInternalTestingOnly`).
 Apple won't give it to outside testers or the App Store. An App Store build
 still comes from `tools/build.sh ios` on a Mac.
 
 Setting up, once. The order matters, because the key must never be in an
-environment without protection:
+environment that every branch can use:
 
 1. In this repo: Settings > Environments > New environment, called `testflight`.
-2. Turn on **Required reviewers**, add yourself, and leave "Prevent self-review"
-   off. Turn off **Allow administrators to bypass configured protection rules**.
-   Save the protection rules.
-3. Under **Deployment branches and tags**, choose "Selected branches and tags" and
+2. Under **Deployment branches and tags**, choose "Selected branches and tags" and
    add the branch `main`.
-4. In App Store Connect: Users and Access > Integrations > App Store Connect API >
+3. In App Store Connect: Users and Access > Integrations > App Store Connect API >
    Team Keys > +, with the role **Admin**. Apple signs for the App Store only for
    that role. The `.p8` file can be downloaded once. If the page asks you to
    request access first, the Account Holder does that there.
-5. Back in the environment, under **Environment secrets**, add:
+4. Back in the environment, under **Environment secrets**, add:
    - `ASC_KEY_ID`: the key's ID
    - `ASC_ISSUER_ID`: the issuer ID above the list of keys
    - `ASC_KEY_P8`: the whole text of the `.p8` file
-6. Move the `.p8` file to a password manager and delete the download.
+5. Move the `.p8` file to a password manager and delete the download.
 
 Add them there, not under "Secrets and variables", where every workflow could read
-them. The run checks the protection first and stops if something is missing.
+them. The run checks first that only `main` can use the environment, and stops if
+not. Anyone who can push to `main` can use the key, so be careful whom you give
+write access. To approve each upload yourself, turn on **Required reviewers** in
+the environment and add yourself.
 
 One key works for every app in the same Apple team, and it doesn't expire. An
 Admin key can change everything in the team's App Store Connect, so if it ever
