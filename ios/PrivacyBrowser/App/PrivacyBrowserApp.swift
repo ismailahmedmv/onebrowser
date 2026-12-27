@@ -26,6 +26,14 @@ struct PrivacyBrowserApp: App {
 /// Takes the menus out that macOS adds by itself and a browser has no use for.
 /// Their shortcuts are the ones for new tabs (BrowserCommands).
 final class MacMenus: UIResponder, UIApplicationDelegate {
+    @MainActor private var tab: BrowserTab? {
+        TabStore.all.compactMap(\.selected).first { $0.url != nil && $0.webView.window?.isKeyWindow == true }
+    }
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        action == #selector(find(_:)) ? tab != nil : super.canPerformAction(action, withSender: sender)
+    }
+    override func find(_ sender: Any?) { tab?.findOnPage() }
+
     override func buildMenu(with builder: UIMenuBuilder) {
         super.buildMenu(with: builder)
         guard builder.system == .main else { return }
