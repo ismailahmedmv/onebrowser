@@ -6,10 +6,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.ServiceConnection
+import android.net.LocalSocket
+import android.net.LocalSocketAddress
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -51,7 +54,8 @@ class TorManager(private val context: Context) {
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
     private var bound = false
-    private var control: TorControlConnection? = null
+    @Volatile private var control: TorControlConnection? = null
+    private var controlSocket: LocalSocket? = null
     private var transportPorts = "{}"
     private var pending: List<Pair<String, String>> = emptyList()
 
@@ -82,6 +86,8 @@ class TorManager(private val context: Context) {
             val reset = listOf("ExitNodes" to "", "StrictNodes" to "0", "UseBridges" to "0")
             setConf(reset + options + ("DisableNetwork" to "0"))
             if (state !is State.Ready) state = State.Starting(0, "Connecting")
+            // Another try, if Tor hadn't started before.
+            if (control == null) worker.execute(::connect)
         }
     }
 
@@ -124,24 +130,7 @@ class TorManager(private val context: Context) {
 
         val connection = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName, binder: IBinder) {
-                val service = (binder as TorService.LocalBinder).service
-                worker.execute {
-                    // The control connection appears once Tor is up.
-                    var conn: TorControlConnection? = null
-                    repeat(200) {
-                        conn = service.torControlConnection
-                        if (conn != null) return@repeat
-                        Thread.sleep(100)
-                    }
-                    val ready = conn ?: run {
-                        main.post { state = State.Failed("Tor didn't start.") }
-                        return@execute
-                    }
-                    control = ready
-                    watch(ready)
-                    readSocksPort()
-                    if (pending.isNotEmpty()) setConf(pending)
-                }
+                worker.execute(::connect)
             }
 
             override fun onServiceDisconnected(name: ComponentName) {
@@ -155,6 +144,40 @@ class TorManager(private val context: Context) {
         } else {
             context.bindService(intent, connection, Context.BIND_AUTO_CREATE)
         }
+    }
+
+    /**
+     * Opens a control connection of the app's own, on [worker]. TorService makes
+     * one too, but gives up for good if Tor takes over 10 seconds to start, as
+     * it can on a slow phone.
+     */
+    private fun connect() {
+        if (control != null) return
+        val path = File(TorService.getTorrc(context).parentFile, "data/ControlSocket").path
+        val end = SystemClock.elapsedRealtime() + 90_000
+        while (SystemClock.elapsedRealtime() < end) {
+            val socket = LocalSocket()
+            val conn = runCatching {
+                socket.connect(LocalSocketAddress(path, LocalSocketAddress.Namespace.FILESYSTEM))
+                TorControlConnection(socket.inputStream, socket.outputStream).apply {
+                    launchThread(true)
+                    authenticate(ByteArray(0))
+                }
+            }.getOrNull()
+            if (conn == null) {
+                runCatching { socket.close() }
+                Thread.sleep(200)
+                continue
+            }
+            controlSocket = socket
+            control = conn
+            watch(conn)
+            readSocksPort()
+            runCatching { conn.getInfo("status/bootstrap-phase") }.getOrNull()?.let(::showProgress)
+            if (pending.isNotEmpty()) setConf(pending)
+            return
+        }
+        main.post { if (state !is State.Off) state = State.Failed("Tor didn't start.") }
     }
 
     private fun watch(conn: TorControlConnection) {
