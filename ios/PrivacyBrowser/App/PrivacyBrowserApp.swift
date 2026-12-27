@@ -27,6 +27,10 @@ struct PrivacyBrowserApp: App {
 /// Their shortcuts are the ones for new tabs (BrowserCommands).
 final class MacMenus: UIResponder, UIApplicationDelegate {
     override func buildMenu(with builder: UIMenuBuilder) {
+        if builder.system == .main {
+            NSLog("menu-order find=%@ ours=%@", builder.menu(for: .find) == nil ? "gone" : "there", "\(builder.menu(for: .file)?.children.map(\.title) ?? [])")
+            builder.remove(menu: .find)
+        }
         super.buildMenu(with: builder)
         guard builder.system == .main else { return }
         builder.remove(menu: .format)
