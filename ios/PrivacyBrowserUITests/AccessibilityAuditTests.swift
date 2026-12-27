@@ -26,7 +26,10 @@ final class AccessibilityAuditTests: XCTestCase {
             var measured = ""
             if issue.auditType == .contrast, let found = issue.element, let contrast = Self.contrast(of: found) {
                 if contrast >= 4.5 { return true }
-                measured = String(format: ", measured %.1f to 1", contrast)
+                // Nothing is drawn there: the list has the row ready just below its edge.
+                let list = self.app.collectionViews.firstMatch
+                if contrast < 1.1, !found.isHittable || (list.exists && !list.frame.contains(found.frame)) { return true }
+                measured = String(format: ", measured %.1f to 1", contrast) + (list.exists ? " in a list at \(list.frame)" : "")
             }
             // Apple's own message doesn't say which element it is about.
             var element = "something on the screen"
