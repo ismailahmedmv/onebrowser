@@ -1,0 +1,28 @@
+# The app as a separate test copy for a real iPhone: its own bundle ID and name,
+# so nothing it clears or saves touches the installed One Browser, plus the tests
+# in DeviceTests/. Everything else comes from project.yml.
+#   xcodegen generate --spec device-test.yml    (in ios/; makes the same PrivacyBrowser.xcodeproj)
+# Only tools/build_device_tests.sh and the "real iPhone" choice in ios.yml use it.
+include: [project.yml]
+targets:
+  PrivacyBrowser:
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.coralbrowser
+        INFOPLIST_KEY_CFBundleDisplayName: "One Browser Test"
+        # The tests see inside the app, also in a Release build.
+        ENABLE_TESTABILITY: YES
+  PrivacyBrowserTests:
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.coralbrowser.tests
+  PrivacyBrowserUITests:
+    sources: [DeviceTests]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.coralbrowser.uitests
+schemes:
+  PrivacyBrowser:
+    test:
+      # What people get, so that speed is measured fairly.
+      config: Release

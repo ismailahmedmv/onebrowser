@@ -1,0 +1,28 @@
+# Two empty apps with the test copy's bundle IDs. Xcode on the Mac makes the
+# signing profiles for them, and tools/test_on_iphone.sh signs the real build,
+# which came from GitHub, the same way. Nothing here goes on the phone.
+name: Signer
+options:
+  deploymentTarget: { iOS: "17.0" }
+settings:
+  base:
+    DEVELOPMENT_TEAM: 28N8SZTF84
+    CODE_SIGN_STYLE: Automatic
+    GENERATE_INFOPLIST_FILE: YES
+    MARKETING_VERSION: "1"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  SignerApp:
+    type: application
+    platform: iOS
+    sources: [main.m]
+    settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: app.coralbrowser } }
+  SignerRunner:
+    type: application
+    platform: iOS
+    sources: [main.m]
+    settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: app.coralbrowser.uitests.xctrunner } }
+schemes:
+  Signer:
+    build:
+      targets: { SignerApp: all, SignerRunner: all }

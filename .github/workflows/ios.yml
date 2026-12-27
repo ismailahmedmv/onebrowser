@@ -9,13 +9,17 @@ on:
   workflow_dispatch:
     inputs:
       device:
-        description: all, iPhone, iPad, Mac, or a simulator's exact name
+        description: all, iPhone, iPad, Mac, a simulator's exact name, or "real iPhone" for the pack that a Mac signs and runs on a phone
         default: all
       tests:
         description: Only these tests (for iPhone and iPad), such as PrivacyBrowserUITests/BrowserUITests
         default: ""
       archive:
         description: iPhone and iPad only, and keep the unsigned app for TestFlight
+        type: boolean
+        default: false
+      device_tests:
+        description: Use the test copy (app.coralbrowser) with the tests for real iPhones, on a simulator
         type: boolean
         default: false
   workflow_call:
@@ -56,6 +60,7 @@ jobs:
 
   app:
     needs: engine
+    if: inputs.device != 'real iPhone'
     strategy:
       fail-fast: false
       matrix:
@@ -89,6 +94,8 @@ jobs:
         env:
           DEVICE: ${{ matrix.device }}
           TESTS: ${{ inputs.tests }}
+          SPEC: ${{ inputs.device_tests && 'device-test.yml' || 'project.yml' }}
+          REPORT: ${{ inputs.device_tests && 'report' || '' }}
         run: |
           read -ra tests <<< "$TESTS"
           tools/test_ios.sh "$DEVICE" ${tests[@]+"${tests[@]}"}
@@ -108,3 +115,34 @@ jobs:
           if-no-files-found: error
           # Long enough to repeat a failed upload without building again.
           retention-days: 5
+
+  # The test copy (ios/device-test.yml) and its tests for a real iPhone, not
+  # signed. A Mac downloads it and runs test_on_iphone.sh from it.
+  real-iphone:
+    needs: engine
+    if: inputs.device == 'real iPhone'
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Get the network engine
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name engine
+          mkdir -p ios/Frameworks
+          tar -xzf engine.tar.gz -C ios/Frameworks
+          command -v xcodegen >/dev/null || brew install xcodegen
+      - name: Tor country files and built-in bridges
+        run: tools/fetch_tor_assets.sh --missing
+      - name: Build and pack
+        run: |
+          xcodebuild -version
+          tools/build_device_tests.sh one-browser-iphone-test.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: one-browser-iphone-test
+          path: one-browser-iphone-test.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
