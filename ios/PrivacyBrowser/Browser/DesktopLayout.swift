@@ -68,11 +68,15 @@ private struct DesktopToolbar: View {
             Menu {
                 ProfileChoices(tab: tab)
             } label: {
-                if tab.profile.usesProxy {
-                    Text(tab.profile.flag)
-                } else {
-                    Image(systemName: "person.crop.circle")
+                // The name is on what's inside, because on Mac a menu's own is lost.
+                Group {
+                    if tab.profile.usesProxy {
+                        Text(tab.profile.flag)
+                    } else {
+                        Image(systemName: "person.crop.circle")
+                    }
                 }
+                .accessibilityLabel("Country Profile, \(tab.profile.name)")
             }
             .menuIndicator(.hidden)
             .menuStyle(.button)

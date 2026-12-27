@@ -4,11 +4,12 @@ import UIKit
 /// Sizes and colours of the Mac window: tabs along the top, one row of
 /// buttons with the address, then the page, as in other desktop browsers.
 enum Desktop {
-    static let stripHeight: CGFloat = 40
+    static let stripHeight: CGFloat = 36
+    static let tabHeight: CGFloat = 31
     static let toolbarHeight: CGFloat = 40
     static let addressHeight: CGFloat = 32
     /// Room for the window's close, minimise and zoom buttons.
-    static let windowButtons: CGFloat = 80
+    static let windowButtons: CGFloat = 76
 
     static let strip = dynamic(light: 0xDDE3EA, dark: 0x1D1F21)
     static let toolbar = dynamic(light: 0xFFFFFF, dark: 0x35373A)
@@ -96,7 +97,7 @@ struct DesktopTabStrip: View {
                 }
                 newTabButton
                     .padding(.leading, 6)
-                    .padding(.bottom, 4)
+                    .padding(.bottom, 3)
                 // The rest of the strip moves the window.
                 Spacer(minLength: 0).allowsHitTesting(false)
                 Button { ui.openTabOverview() } label: { Image(systemName: "chevron.down") }
@@ -104,7 +105,7 @@ struct DesktopTabStrip: View {
                     .accessibilityLabel("Tabs")
                     .help("Show All Tabs")
                     .padding(.trailing, 8)
-                    .padding(.bottom, 4)
+                    .padding(.bottom, 3)
             }
             .frame(width: area.size.width, height: area.size.height, alignment: .bottomLeading)
         }
@@ -133,7 +134,7 @@ struct DesktopTabStrip: View {
                     .padding(.horizontal, 8)
                     .frame(height: 20)
                     .background(group.colour.color, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    .frame(width: Self.width(of: group), height: 34)
+                    .frame(width: Self.width(of: group), height: Desktop.tabHeight)
                 tabs(store.tabs(in: group), width: width, colour: group.colour.color)
             }
             if showsLock {
@@ -141,7 +142,7 @@ struct DesktopTabStrip: View {
                     Label("Private tabs", systemImage: "lock.fill")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(.purple)
-                        .frame(width: Self.lockWidth, height: 34)
+                        .frame(width: Self.lockWidth, height: Desktop.tabHeight)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -211,7 +212,7 @@ private struct DesktopTab: View {
                     .padding(.trailing, 8)
             }
         }
-        .frame(width: width, height: 34)
+        .frame(width: width, height: Desktop.tabHeight)
         .background {
             if selected {
                 DesktopTabShape().fill(Desktop.toolbar)

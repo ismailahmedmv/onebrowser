@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// The Mac menu bar, and keyboard shortcuts on iPad (hold Command to see them).
 /// Every item acts on the window in front.
@@ -25,10 +26,17 @@ struct BrowserCommands: Commands {
             Button("Open Location…") { window?.focusAddressRequest += 1 }
                 .keyboardShortcut("l")
                 .disabled(window == nil)
-            Divider()
+        }
+
+        // In the group that holds macOS's own Close, so this takes its place.
+        // UIKit leaves out a whole group when one shortcut in it is taken.
+        CommandGroup(replacing: .saveItem) {
             Button("Close Tab") { if let tab { store?.close(tab) } }
                 .keyboardShortcut("w")
                 .disabled(tab == nil)
+            Button("Close Window") { Self.closeWindow() }
+                .keyboardShortcut("w", modifiers: [.command, .shift])
+                .disabled(window == nil)
         }
 
         // On Mac these come with Command-T (Show Fonts) and Option-Command-T
@@ -42,22 +50,11 @@ struct BrowserCommands: Commands {
                 .disabled(window == nil)
         }
 
-        CommandGroup(after: .textEditing) {
+        // Takes the place of macOS's Find, which has the same shortcut.
+        CommandGroup(replacing: .textEditing) {
             Button("Find on Page…") { tab?.findOnPage() }
                 .keyboardShortcut("f")
                 .disabled(tab?.url == nil)
-        }
-
-        CommandGroup(after: .sidebar) {
-            Button("Bookmarks, History and Downloads") { window?.showLibrary = true }
-                .keyboardShortcut("y")
-                .disabled(window == nil)
-            Button(tab?.isReader == true ? "Leave Reader View" : "Show Reader View") {
-                guard let tab else { return }
-                if tab.isReader { tab.goBack() } else { Task { _ = await tab.showReader() } }
-            }
-            .keyboardShortcut("r", modifiers: [.command, .shift])
-            .disabled(tab?.url == nil)
         }
 
         CommandGroup(replacing: .sidebar) {
@@ -71,6 +68,15 @@ struct BrowserCommands: Commands {
             Button("Show All Tabs") { window?.openTabOverview() }
                 .keyboardShortcut("\\", modifiers: [.command, .shift])
                 .disabled(window == nil)
+            Button("Bookmarks, History and Downloads") { window?.showLibrary = true }
+                .keyboardShortcut("y")
+                .disabled(window == nil)
+            Button(tab?.isReader == true ? "Leave Reader View" : "Show Reader View") {
+                guard let tab else { return }
+                if tab.isReader { tab.goBack() } else { Task { _ = await tab.showReader() } }
+            }
+            .keyboardShortcut("r", modifiers: [.command, .shift])
+            .disabled(tab?.url == nil)
             Divider()
             Button("Reload Page") { tab?.reload() }
                 .keyboardShortcut("r")
@@ -117,6 +123,12 @@ struct BrowserCommands: Commands {
                     .disabled(store == nil)
             }
         }
+    }
+
+    private static func closeWindow() {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let scene = scenes.first(where: { $0.keyWindow?.isKeyWindow == true }) else { return }
+        UIApplication.shared.requestSceneSessionDestruction(scene.session, options: nil)
     }
 
     private var zoom: Double { Double(tab?.webView.pageZoom ?? 1) }

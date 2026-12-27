@@ -192,13 +192,11 @@ private struct WindowTitle: UIViewRepresentable {
         private func apply() {
             guard let scene = window?.windowScene else { return }
             #if targetEnvironment(macCatalyst)
-            // The tabs take the title bar's place. An empty toolbar makes that
-            // row as high as the tabs, with the window's buttons in its middle.
+            // The tabs take the title bar's place. No toolbar there, not even an
+            // empty one: it would take the clicks meant for the tabs.
             if let bar = scene.titlebar, bar.titleVisibility != .hidden {
                 bar.titleVisibility = .hidden
-                bar.separatorStyle = .none
-                bar.toolbar = NSToolbar()
-                bar.toolbarStyle = .unifiedCompact
+                bar.toolbar = nil
                 scene.sizeRestrictions?.minimumSize = CGSize(width: 520, height: 400)
             }
             #endif

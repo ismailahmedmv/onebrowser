@@ -344,7 +344,7 @@ struct BrowserMenu: View {
             }
         } label: {
             if Platform.hasDesktopLayout {
-                Image(systemName: "ellipsis").rotationEffect(.degrees(90))
+                Image(systemName: "ellipsis").rotationEffect(.degrees(90)).accessibilityLabel("More")
             } else {
                 Image(systemName: "ellipsis.circle").frame(maxWidth: .infinity, maxHeight: .infinity)
             }

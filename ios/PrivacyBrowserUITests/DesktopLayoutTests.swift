@@ -7,7 +7,7 @@ final class DesktopLayoutTests: XCTestCase {
     private var app: XCUIApplication!
 
     override func setUp() {
-        continueAfterFailure = false
+        continueAfterFailure = true
         app = XCUIApplication()
         app.launchArguments = ["-resetForUITests", "-ApplePersistenceIgnoreState", "YES"]
         app.launch()
@@ -59,14 +59,30 @@ final class DesktopLayoutTests: XCTestCase {
 
     func testManyTabsAndPrivate() {
         for _ in 0..<14 { app.typeKey("t", modifierFlags: .command) }
+        let tabs = app.buttons.matching(NSPredicate(format: "label == 'Start Page'"))
+        XCTAssertGreaterThan(tabs.count, 5, "Command-T didn't open tabs")
         keepPicture("many-tabs")
         app.typeKey("t", modifierFlags: [.command, .option])
         XCTAssertTrue(app.buttons["Close Private Tab"].waitForExistence(timeout: 5))
         keepPicture("private")
         app.buttons["More"].firstMatch.click()
-        sleep(1)
-        keepPicture("menu")
-        XCTAssertEqual(app.state, .runningForeground)
+        XCTAssertTrue(app.menuItems["Settings"].firstMatch.waitForExistence(timeout: 5), "The More menu didn't open")
+        let screen = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        screen.name = "menu"
+        screen.lifetime = .keepAlways
+        add(screen)
+    }
+
+    /// UIKit drops a whole group of menu items if one shortcut in it is taken.
+    func testMenuBarHasEveryGroup() {
+        for name in ["New Private Window", "New Tab", "Close Tab", "Close Window", "Find on Page…",
+                     "Bookmarks, History and Downloads", "Show Reader View", "Zoom In", "Back", "Show Next Tab"] {
+            XCTAssertTrue(app.menuBars.menuItems[name].firstMatch.exists, "\(name) isn't in the menu bar")
+        }
+        app.typeKey("t", modifierFlags: .command)
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == 'Close Start Page'")).count, 2)
+        app.typeKey("w", modifierFlags: .command)
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == 'Close Start Page'")).count, 1, "Command-W closes a tab, not the window")
     }
 }
 #endif
