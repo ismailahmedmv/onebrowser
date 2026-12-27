@@ -66,6 +66,32 @@ class NetworkEngine {
         }
     }
 
+    /** Closes a profile's open connections, so pages make new ones. */
+    fun closeConnections(profileId: String) {
+        engine?.closeProfileConnections(profileId)
+    }
+
+    /**
+     * Keeps Android's own video player from going around the profiles. WebView
+     * hands it HLS streams (.m3u8), and it asks for them from this app with
+     * Java's proxy setting, not WebView's. It can't sign in to the engine as
+     * the right tab, so while [mayLeak] says yes it gets a dead port: the
+     * stream doesn't play, but the site never sees the real address. Nothing
+     * else in the app uses Java's setting.
+     */
+    fun guardVideoPlayer(mayLeak: () -> Boolean) {
+        val system = java.net.ProxySelector.getDefault()
+        java.net.ProxySelector.setDefault(object : java.net.ProxySelector() {
+            override fun select(uri: java.net.URI): List<java.net.Proxy> {
+                val open = runCatching { state !is State.Failed && !mayLeak() }.getOrDefault(false)
+                return if (open) system?.select(uri) ?: listOf(java.net.Proxy.NO_PROXY)
+                else listOf(java.net.Proxy(java.net.Proxy.Type.HTTP, java.net.InetSocketAddress.createUnresolved("127.0.0.1", DEAD_PORT)))
+            }
+
+            override fun connectFailed(uri: java.net.URI?, address: java.net.SocketAddress?, e: java.io.IOException?) = Unit
+        })
+    }
+
     /**
      * Stops all pages until the next [apply] that works. The engine would
      * otherwise go on with its old settings, which could be Direct while the

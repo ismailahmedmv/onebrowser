@@ -63,7 +63,7 @@ class TunnelUiTest {
     // region The lab
 
     private fun control(path: String): String {
-        val c = URL("http://10.0.2.2:8900$path").openConnection() as HttpURLConnection
+        val c = URL("http://10.0.2.2:8900$path").openConnection(java.net.Proxy.NO_PROXY) as HttpURLConnection
         c.connectTimeout = 10_000
         c.readTimeout = 10_000
         return c.inputStream.bufferedReader().use { it.readText() }
@@ -166,11 +166,14 @@ class TunnelUiTest {
             compose.onNodeWithText("Test").performScrollTo().performClick()
             waitFor(25) { there(works) || there("Trust this key") || there("server", true) && there("couldn't") }
             if (there("Trust this key")) {
-                tap("Trust this key")
+                compose.onNodeWithText("Trust this key").performScrollTo().performClick()
+                compose.waitForIdle()
                 compose.onNodeWithText("Test").performScrollTo().performClick()
                 waitFor(25) { there(works) }
             }
             check(there(works) && there(exit.country), "${exit.name}: Test says it works and is in ${exit.country}")
+            if (!there(works)) say("      On screen: " + compose.onAllNodes(androidx.compose.ui.test.hasText("", substring = true)).fetchSemanticsNodes()
+                .flatMap { it.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.Text) { null }.orEmpty() }.takeLast(12).joinToString(" | "))
         }
         compose.onNodeWithTag("saveProfile").performScrollTo().performClick()
         compose.waitForIdle()
@@ -354,6 +357,9 @@ class TunnelUiTest {
         check(seen.any { it.kind == "udp" && it.host == "stun" }, "Without a profile, the lab sees WebRTC")
         say("Seen directly: " + seen.filter { it.kind != "http" }.map { "${it.kind} ${it.host.substringBefore("-")}" }.distinct())
 
+        // Its WebRTC would go on asking while the next tabs are tested.
+        type("https://quiet.lab.test/")
+        Thread.sleep(5_000)
         addProfiles("lab-socks5", "lab-tcp-reality")
         for (name in listOf("lab-socks5", "lab-tcp-reality")) {
             newTab()
@@ -387,7 +393,8 @@ class TunnelUiTest {
                 val start = now()
                 type("https://probe-$id.lab.test/probe?id=$id")
                 Thread.sleep(12_000)
-                checkOnlyThrough(null, start, "-$id.lab.test", "$name is off, and its open page is reloaded")
+                // A server that is stopping may still finish what is open.
+                checkOnlyThrough(name, start, "-$id.lab.test", "$name is off, and its open page is reloaded")
             } finally {
                 control("/start?exit=$name")
             }
@@ -488,10 +495,18 @@ class TunnelUiTest {
         check(answer.optBoolean("IsTor"), "$what: the Tor Project says this is Tor")
         type("https://api.country.is/")
         waitFor(60) { "country" in text() || onTab { it.loadError } != null }
-        val place = runCatching { JSONObject(text()) }.getOrNull()
-        say("      $what: ${answer.optString("IP")}, then ${place ?: onTab { it.loadError }}")
-        return answer.optString("IP") to place?.optString("country").orEmpty()
+        // It says T1 for every Tor address, so RIPE is asked where that is.
+        val ip = runCatching { JSONObject(text()) }.getOrNull()?.optString("ip").orEmpty()
+        val country = countryOf(ip)
+        say("      $what: ${answer.optString("IP")}, then $ip in $country ${onTab { it.loadError } ?: ""}")
+        return ip to country
     }
+
+    private fun countryOf(ip: String): String = runCatching {
+        val c = URL("https://stat.ripe.net/data/maxmind-geo-lite/data.json?resource=$ip").openConnection(java.net.Proxy.NO_PROXY) as HttpURLConnection
+        val reply = c.inputStream.bufferedReader().use { it.readText() }
+        Regex("\"country\": *\"([A-Z]{2})\"").find(reply)?.groupValues?.get(1) ?: reply.take(300)
+    }.getOrElse { it.toString() }
 
     private fun waitForTor(seconds: Int): Boolean {
         val tor = manager.network.tor

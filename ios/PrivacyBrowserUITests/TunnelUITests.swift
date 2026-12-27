@@ -349,6 +349,9 @@ final class TunnelUITests: XCTestCase {
         check(seen.contains { $0.kind == "udp" && $0.host == "stun" }, "Without a profile, the lab sees WebRTC")
         say("Seen directly: " + Set(seen.filter { $0.kind != "http" }.map { "\($0.kind) \($0.host?.split(separator: "-").first ?? "")" }).sorted().joined(separator: ", "))
 
+        // Its WebRTC would go on asking while the next tabs are tested.
+        type("https://quiet.lab.test/")
+        Thread.sleep(forTimeInterval: 5)
         addProfiles("lab-socks5", "lab-tcp-reality")
         for name in ["lab-socks5", "lab-tcp-reality"] {
             newTab()
@@ -379,7 +382,7 @@ final class TunnelUITests: XCTestCase {
             let start = now()
             type("https://probe-\(id).lab.test/probe?id=\(id)")
             Thread.sleep(forTimeInterval: 12)
-            checkOnlyThrough(nil, after: start, "-\(id).lab.test", "\(name) is off, and its open page is reloaded")
+            checkOnlyThrough(name, after: start, "-\(id).lab.test", "\(name) is off, and its open page is reloaded")
             _ = try control("/start?exit=\(name)")
             checkVisit(name, "on-\(id).lab.test", "\(name) is on again")
         }
@@ -426,7 +429,7 @@ final class TunnelUITests: XCTestCase {
     /// Every private DNS service opens a page without a question to the
     /// network's DNS. Needs the internet.
     func test09PrivateDNS() {
-        let presets = ["Cloudflare", "Cloudflare Security", "Quad9", "Mullvad", "Mullvad Ad Blocking", "AdGuard", "Google"]
+        let presets = ["Cloudflare", "Cloudflare Security", "Quad9", "AdGuard", "Google"]
         let sites = [("example.com", "Example"), ("example.org", "Example"), ("example.net", "Example"), ("www.iana.org", "Domain"),
                      ("www.rfc-editor.org", "RFC"), ("www.ietf.org", "IETF"), ("www.w3.org", "Web")]
         checkRealVisit("www.icann.org", "ICANN", "Without private DNS", plainQuestion: true)
@@ -480,10 +483,23 @@ final class TunnelUITests: XCTestCase {
         }
         check(reply["IsTor"] as? Bool == true, "\(what): the Tor Project says this is Tor")
         let place = answer("https://api.country.is/", "country").flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
-        let country = place?["country"] as? String ?? ""
-        let ip = reply["IP"] as? String ?? ""
-        say("      \(what): \(ip), then \(place?["ip"] as? String ?? "no answer") \(country)")
+        // It says T1 for every Tor address, so RIPE is asked where that is.
+        let ip = place?["ip"] as? String ?? ""
+        let country = countryOf(ip)
+        say("      \(what): \(reply["IP"] as? String ?? ""), then \(ip) in \(country)")
         return (ip, country)
+    }
+
+    private func countryOf(_ ip: String) -> String {
+        var text = ""
+        let done = DispatchSemaphore(value: 0)
+        URLSession.shared.dataTask(with: URL(string: "https://stat.ripe.net/data/maxmind-geo-lite/data.json?resource=\(ip)")!) { data, _, error in
+            text = data.map { String(decoding: $0, as: UTF8.self) } ?? "\(error as Any)"
+            done.signal()
+        }.resume()
+        done.wait()
+        guard let found = text.firstMatch(of: /"country": *"([A-Z]{2})"/) else { return String(text.prefix(300)) }
+        return String(found.1)
     }
 
     /// The real Tor network, lightly: a handful of small pages.

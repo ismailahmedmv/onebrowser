@@ -18,7 +18,7 @@ $App = Join-Path $Root 'windows/out/OneBrowser-win-x64/OneBrowser.exe'
 $Data = Join-Path $env:LOCALAPPDATA 'OneBrowser'
 $Lab = 'https://control.lab.test:8900'
 $script:wrong = 0
-Add-Type -AssemblyName System.Security, UIAutomationClient, UIAutomationTypes
+Add-Type -AssemblyName System.Security
 
 # The test servers ------------------------------------------------------------
 $route = Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Sort-Object RouteMetric | Select-Object -First 1
@@ -155,15 +155,28 @@ try {
 
   # The real Tor network, lightly: a few small pages.
   Write-Host '--- Tor'
-  function Shown {
-    $p = Get-Process OneBrowser -ErrorAction SilentlyContinue
-    if (-not $p -or $p.MainWindowHandle -eq 0) { return }
-    $window = [System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
-    foreach ($one in $window.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition)) {
-      try { $one.Current.Name } catch { }
+  # What a page shows, read through WebView2's debugging port.
+  $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222'
+  function Pages { try { @(Invoke-RestMethod 'http://127.0.0.1:9222/json/list' -TimeoutSec 5 -NoProxy | ForEach-Object { $_ }) } catch { @() } }
+  function Page-Text([string] $Word) {
+    foreach ($page in Pages | Where-Object { $_.type -eq 'page' }) {
+      $socket = [Net.WebSockets.ClientWebSocket]::new()
+      try {
+        $socket.ConnectAsync($page.webSocketDebuggerUrl, [Threading.CancellationToken]::None).Wait(5000) | Out-Null
+        $ask = [Text.Encoding]::UTF8.GetBytes('{"id":1,"method":"Runtime.evaluate","params":{"expression":"document.body.innerText","returnByValue":true}}')
+        $socket.SendAsync([ArraySegment[byte]]::new($ask), 'Text', $true, [Threading.CancellationToken]::None).Wait(5000) | Out-Null
+        $buffer = [byte[]]::new(65536)
+        $got = $socket.ReceiveAsync([ArraySegment[byte]]::new($buffer), [Threading.CancellationToken]::None)
+        if (-not $got.Wait(5000)) { continue }
+        $text = ([Text.Encoding]::UTF8.GetString($buffer, 0, $got.Result.Count) | ConvertFrom-Json).result.result.value
+        if ("$text".Contains($Word)) { return [string]$text }
+      } catch { } finally { $socket.Dispose() }
     }
+    return ''
   }
-  function Page-Text([string] $Word) { [string](Shown | Where-Object { $_ -like "*{*$Word*" } | Select-Object -Last 1) }
+  function Country-Of([string] $Ip) {
+    try { [regex]::Match((Invoke-WebRequest "https://stat.ripe.net/data/maxmind-geo-lite/data.json?resource=$Ip" -TimeoutSec 30).Content, '"country": *"([A-Z]{2})"').Groups[1].Value } catch { "$_" }
+  }
   foreach ($code in 'DE', 'NL') {
     $start = Now
     Set-Network @() @{ torEnabled = $true; torExitCountry = $code; defaultProfileId = 'tor' }
@@ -174,12 +187,15 @@ try {
       Wait-For 25 { $script:text = Page-Text 'IsTor'; $script:text } | Out-Null
       if (-not $script:text) { Open 'https://check.torproject.org/api/ip' }
     }
-    if (-not $script:text) { Write-Host "      The window shows: $((Shown | Where-Object { $_ } | Select-Object -Unique) -join ' | ')" }
+    if (-not $script:text) { Write-Host "      Open pages: $((Pages | ForEach-Object { "$($_.url) '$($_.title)'" }) -join ' | ')" }
     Check ($script:text -match '"IsTor":\s*true') "Exit country ${code}: the Tor Project says this is Tor ($script:text)"
     $script:text = ''
     Open 'https://api.country.is/'
     Wait-For 60 { $script:text = Page-Text 'country'; $script:text } | Out-Null
-    Check ($script:text -match "`"country`":\s*`"$code`"") "Exit country ${code}: a site sees $script:text"
+    $ip = [regex]::Match($script:text, '"ip":\s*"([^"]+)"').Groups[1].Value
+    # That site says T1 for every Tor address, so RIPE is asked where it is.
+    $country = Country-Of $ip
+    Check ($country -eq $code) "Exit country ${code}: a site sees $ip in $country"
     $asked = @(Events $start | Where-Object { $_.kind -eq 'dns' -and ($_.host -like '*torproject*' -or $_.host -like '*country.is*') })
     Check ($asked.Count -eq 0) "The network's DNS isn't asked for sites opened with Tor $($asked | ForEach-Object { $_.host })"
   }

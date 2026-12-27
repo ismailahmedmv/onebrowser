@@ -92,6 +92,14 @@ final class ProfileStoreTests: XCTestCase {
         XCTAssertEqual(store.profiles.map(\.id), ["direct", "tor"])
     }
 
+    func testAClosedDNSServiceIsReplaced() {
+        let defaults = freshDefaults()
+        for (saved, used) in [("mullvad", "quad9"), ("mullvad-adblock", "adguard"), ("google", "google")] {
+            ProfileStore(defaults: defaults, keychain: keychain).dnsPresetID = saved
+            XCTAssertEqual(ProfileStore(defaults: defaults, keychain: keychain).dnsPresetID, used)
+        }
+    }
+
     func testPrivateDNSChoice() {
         let store = ProfileStore(defaults: freshDefaults(), keychain: keychain)
         XCTAssertNil(store.dohURL(presets: presets))

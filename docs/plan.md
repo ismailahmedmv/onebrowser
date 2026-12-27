@@ -122,7 +122,7 @@ Take a line out when someone has tried it, and say here if it failed.
 - Scriptlets, extended CSS and regular expression rules from the filter lists.
 - Skipping bounce trackers.
 - Choosing filter lists, and reporting a broken site.
-- Accounts for Mullvad and IVPN (Mullvad's DNS is there).
+- Accounts for Mullvad and IVPN.
 - Encrypted sync.
 - A browser engine of our own on Android (GeckoView or Chromium), and another
   engine for people in the EU on iPhone.

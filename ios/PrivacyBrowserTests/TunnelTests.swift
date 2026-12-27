@@ -188,10 +188,14 @@ final class TunnelTests: XCTestCase {
     }
 
     func test06Leaks() async throws {
-        let open = await openProbe(tab(nil), "open", "direct")
+        let plain = tab(nil)
+        let open = await openProbe(plain, "open", "direct")
         let seen = await events(after: open)
         await check(seen.contains { $0.kind == "dns" && $0.host == "fetch-open.lab.test" }, "Without a profile, the lab sees DNS questions")
         await check(seen.contains { $0.kind == "udp" && $0.host == "stun" }, "Without a profile, the lab sees WebRTC")
+        // Its WebRTC would go on asking while the next tabs are tested.
+        plain.load(URL(string: "https://quiet.lab.test/")!)
+        try await Task.sleep(for: .seconds(5))
         for name in ["lab-socks5", "lab-tcp-reality"] {
             let profile = try await add(name)
             let id = name.dropFirst(4).replacingOccurrences(of: "-", with: "")
@@ -216,7 +220,7 @@ final class TunnelTests: XCTestCase {
             await check(failed, "\(name) is off: the tab says the page can't be opened")
             tab.load(URL(string: "https://probe-\(id).lab.test/probe?id=\(id)")!)
             try await Task.sleep(for: .seconds(12))
-            await checkOnlyThrough(nil, after: start, "-\(id).lab.test", "\(name) is off")
+            await checkOnlyThrough(name, after: start, "-\(id).lab.test", "\(name) is off")
             _ = try await control("/start?exit=\(name)")
             await checkVisit(tab, name, "on-\(id).lab.test", "\(name) is on again")
         }
@@ -253,9 +257,19 @@ final class TunnelTests: XCTestCase {
         let reply = await answer(tab, "https://check.torproject.org/api/ip", "IsTor")
         await check(reply?["IsTor"] as? Bool == true, "\(what): the Tor Project says this is Tor \(tab.loadError ?? "")")
         let place = await answer(tab, "https://api.country.is/", "country")
-        let ip = reply?["IP"] as? String ?? "", country = place?["country"] as? String ?? ""
-        await say("      \(what): \(ip), then \(place?["ip"] as? String ?? "no answer") \(country)")
+        // It says T1 for every Tor address, so RIPE is asked where that is.
+        let ip = place?["ip"] as? String ?? ""
+        let country = await countryOf(ip)
+        await say("      \(what): \(reply?["IP"] as? String ?? ""), then \(ip) in \(country)")
         return (ip, country)
+    }
+
+    private func countryOf(_ ip: String) async -> String {
+        let url = URL(string: "https://stat.ripe.net/data/maxmind-geo-lite/data.json?resource=\(ip)")!
+        guard let data = try? await URLSession.shared.data(from: url).0 else { return "no answer" }
+        let text = String(decoding: data, as: UTF8.self)
+        guard let found = text.firstMatch(of: /"country": *"([A-Z]{2})"/) else { return String(text.prefix(300)) }
+        return String(found.1)
     }
 
     private func waitForTor(_ seconds: Double) async -> Bool {

@@ -42,6 +42,8 @@ final class TorService {
     @ObservationIgnored var onSocksPortChange: ((Int) -> Void)?
     /// Tor has connected.
     @ObservationIgnored var onReady: (() -> Void)?
+    /// Tor uses other circuits now: a new address, exit country or bridge.
+    @ObservationIgnored var onRouteChange: (() -> Void)?
 
     private var dataDirectory: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -226,6 +228,7 @@ final class TorService {
             Task { @MainActor in
                 guard let self else { return }
                 if success {
+                    self.onRouteChange?()
                     self.readStatus(controller)
                 } else {
                     self.state = .failed(message ?? "Tor didn't accept the settings.")
@@ -253,14 +256,18 @@ final class TorService {
         #if TOR
         // Not TorController's resetConnection: it also makes Tor reload, which
         // drops the exit country and bridges that setConfs sent.
-        controller?.sendCommand("SIGNAL", arguments: ["NEWNYM"], data: nil) { _, _, stop in
+        controller?.sendCommand("SIGNAL", arguments: ["NEWNYM"], data: nil) { [weak self] _, _, stop in
             stop.pointee = true
+            Task { @MainActor in self?.onRouteChange?() }
             return true
         }
         #else
-        Task.detached {
-            var error: NSError?
-            _ = OnecoreTorNewIdentity(&error)
+        Task { [weak self] in
+            await Task.detached {
+                var error: NSError?
+                _ = OnecoreTorNewIdentity(&error)
+            }.value
+            self?.onRouteChange?()
         }
         #endif
     }
@@ -310,6 +317,7 @@ final class TorService {
                 self.state = .failed(message)
                 return
             }
+            self.onRouteChange?()
             if port != self.socksPort {
                 self.socksPort = port
                 self.onSocksPortChange?(port)

@@ -353,6 +353,7 @@ func (e *engine) handleHTTP(c net.Conn, br *bufio.Reader, in *headLimiter) {
 	var transport *http.Transport
 	var transportUser string
 	var transportCfg *Config
+	var transportMoves int64
 	defer func() {
 		if transport != nil {
 			transport.CloseIdleConnections()
@@ -389,11 +390,12 @@ func (e *engine) handleHTTP(c net.Conn, br *bufio.Reader, in *headLimiter) {
 		e.mu.RLock()
 		cfg := e.cfg
 		e.mu.RUnlock()
-		if transport == nil || transportUser != profile || transportCfg != cfg {
+		moves := e.moves.Load()
+		if transport == nil || transportUser != profile || transportCfg != cfg || transportMoves != moves {
 			if transport != nil {
 				transport.CloseIdleConnections()
 			}
-			transport, transportUser, transportCfg = e.forwardTransport(profile), profile, cfg
+			transport, transportUser, transportCfg, transportMoves = e.forwardTransport(profile), profile, cfg, moves
 		}
 		if !e.forward(c, br, req, transport, profile) {
 			return

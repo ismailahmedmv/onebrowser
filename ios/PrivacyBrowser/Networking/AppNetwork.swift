@@ -16,6 +16,7 @@ final class AppNetwork {
             self?.keepBridgesFresh()
         }
         tor.onReady = { [weak self] in self?.keepBridgesFresh() }
+        tor.onRouteChange = { [weak self] in self?.engine.closeConnections(of: BrowsingProfile.torID) }
     }
 
     /// Asks for fresh bridges over Tor, about once a day while Tor uses the

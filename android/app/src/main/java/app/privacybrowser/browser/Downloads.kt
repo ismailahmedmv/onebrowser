@@ -128,7 +128,9 @@ class Downloads(private val context: Context, private val engine: NetworkEngine)
             resolver.update(uri, values, null, null)
             // MediaStore may have renamed it ("file (1).pdf").
             resolver.query(uri, arrayOf(MediaStore.Downloads.DISPLAY_NAME), null, null, null)?.use { c ->
-                if (c.moveToFirst()) main.post { entry.fileName = c.getString(0) }
+                // Read here: the cursor is closed by the time the main thread runs.
+                val name = if (c.moveToFirst()) c.getString(0) else null
+                if (name != null) main.post { entry.fileName = name }
             }
             return uri
         }
