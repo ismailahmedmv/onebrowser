@@ -87,6 +87,14 @@ jobs:
       - name: Click through the Mac window
         if: matrix.device == 'Mac'
         run: tools/test_mac_ui.sh "$RUNNER_TEMP/pictures"
+      - name: Pictures in the log
+        if: matrix.device == 'Mac' && !cancelled()
+        run: |
+          cd "$RUNNER_TEMP/pictures" || exit 0
+          cat manifest.json
+          for f in *.png *.jpeg *.jpg; do [ -e "$f" ] || continue
+            sips -Z 1500 -s format jpeg -s formatOptions 60 "$f" --out /tmp/p.jpg >/dev/null
+            echo "PIC-BEGIN $f"; base64 -b 4000 -i /tmp/p.jpg; echo "PIC-END"; done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: matrix.device == 'Mac' && !cancelled()
         with:
