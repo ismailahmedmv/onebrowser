@@ -572,12 +572,16 @@ class TunnelUiTest {
     private fun checkOnionStaysInTor() {
         val onion = "2gzyxa5ihm7nsggfxnu52rck2vv4rvmdlkiu3zzui5du4xyclen53wid.onion"
         val start = now()
-        // It has no https, so the app first says so and offers http.
-        type("http://$onion/")
+        // It has no https, so the app first says so and offers http. Finding an
+        // onion site can take a Tor that just started over a minute: two tries.
         val from = System.currentTimeMillis()
-        waitFor(95) { onTab { it.insecureFallback } != null || onTab { it.loadError } != null }
-        if (onTab { it.insecureFallback } != null) tap("Continue to site")
-        waitFor(95) { onTab { it.title }.contains("Tor Project") || onTab { it.loadError } != null }
+        fun opened() = onTab { it.title }.contains("Tor Project")
+        for (attempt in 1..2) {
+            type("http://$onion/")
+            waitFor(95) { opened() || onTab { it.insecureFallback } != null || onTab { it.loadError } != null }
+            if (onTab { it.insecureFallback } != null) tap("Continue to site")
+            if (waitFor(95) { opened() || onTab { it.loadError } != null } && opened()) break
+        }
         check(onTab { it.title }.contains("Tor Project"), "The Tor Project's onion site opens after ${(System.currentTimeMillis() - from) / 1000} s" +
             " (${onTab { it.title }} ${onTab { it.loadError }} ${engineSays("tor")})")
         check(events(start).none { it.kind == "dns" && it.host.endsWith(".onion") }, "The network's DNS never hears an onion name")
