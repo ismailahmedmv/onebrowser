@@ -157,7 +157,7 @@ try {
   Write-Host '--- Tor'
   function Page-Text([string] $Word) {
     $p = Get-Process OneBrowser -ErrorAction SilentlyContinue
-    if (-not $p) { return }
+    if (-not $p -or $p.MainWindowHandle -eq 0) { return }
     $window = [System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
     $window.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) |
       ForEach-Object { $_.Current.Name } | Where-Object { $_ -like "*{*$Word*" } | Select-Object -Last 1

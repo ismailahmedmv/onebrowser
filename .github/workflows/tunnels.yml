@@ -129,3 +129,9 @@ jobs:
       - name: Tunnel tests in the Windows app
         shell: pwsh
         run: ./tools/tunnels/windows.ps1
+
+  ports:
+    if: contains(github.event.head_commit.message, '[ports')
+    runs-on: ubuntu-24.04
+    steps:
+      - run: sudo ss -ltnup; sudo ss -ltnp 'sport = :443' | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u | xargs -I{} sudo cat /proc/{}/cgroup /proc/{}/cmdline || true; ip -br addr
