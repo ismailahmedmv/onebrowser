@@ -3,6 +3,10 @@ import UIKit
 
 @main
 struct PrivacyBrowserApp: App {
+    #if targetEnvironment(macCatalyst)
+    @UIApplicationDelegateAdaptor private var menus: MacMenus
+    #endif
+
     var body: some Scene {
         // Each window (iPad and Mac can have several) has its own tabs.
         WindowGroup(id: "browser", for: NewWindowRequest.self) { $request in
@@ -17,6 +21,19 @@ struct PrivacyBrowserApp: App {
         .commands { BrowserCommands() }
     }
 }
+
+#if targetEnvironment(macCatalyst)
+/// Takes the menus out that macOS adds by itself and a browser has no use for.
+/// Their shortcuts are the ones for new tabs (BrowserCommands).
+final class MacMenus: UIResponder, UIApplicationDelegate {
+    override func buildMenu(with builder: UIMenuBuilder) {
+        super.buildMenu(with: builder)
+        guard builder.system == .main else { return }
+        builder.remove(menu: .format)
+        builder.remove(menu: .toolbar)
+    }
+}
+#endif
 
 /// What every window shares. Made when the first window opens, not when the
 /// app starts: iOS can start it ahead of time, before the device is unlocked

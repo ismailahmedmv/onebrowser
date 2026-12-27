@@ -39,6 +39,9 @@ jobs:
       - name: Licence list matches the code
         if: ${{ !cancelled() }}
         run: python3 tools/build_licenses.py --check
+      - name: The release button
+        if: ${{ !cancelled() }}
+        run: python3 tools/release/test_release.py
       - name: Page scripts and WebRTC guard
         if: ${{ !cancelled() }}
         run: |
