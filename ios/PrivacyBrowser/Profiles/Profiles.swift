@@ -228,7 +228,7 @@ final class ProfileStore {
         defaultProfileID = defaults.string(forKey: Key.defaultProfile) ?? BrowsingProfile.directID
         rules = Self.load([SiteRule].self, Key.rules, defaults) ?? []
         dnsMode = DNSMode(rawValue: defaults.string(forKey: Key.dnsMode) ?? "") ?? .system
-        dnsPresetID = defaults.string(forKey: Key.dnsPreset) ?? "quad9"
+        dnsPresetID = DNSPreset.replacement(for: defaults.string(forKey: Key.dnsPreset) ?? "quad9")
         dnsCustomURL = defaults.string(forKey: Key.dnsCustomURL) ?? ""
         nextDNSID = defaults.string(forKey: Key.nextDNSID) ?? ""
         torEnabled = defaults.bool(forKey: Key.torEnabled)
@@ -424,6 +424,17 @@ final class ProfileStore {
 
 /// A private DNS service from the network engine's list.
 struct DNSPreset: Codable, Identifiable, Hashable {
+    /// The service to use for a saved choice. Mullvad closed its public DNS in
+    /// November 2026 and points people to Quad9; its ad blocking one becomes
+    /// AdGuard's.
+    static func replacement(for id: String) -> String {
+        switch id {
+        case "mullvad": "quad9"
+        case "mullvad-adblock": "adguard"
+        default: id
+        }
+    }
+
     var id: String
     var name: String
     var detail: String
