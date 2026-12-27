@@ -64,8 +64,8 @@ The Mac can't build it.
 
 ## Once a year
 
-1. Raise `Version` in `windows/Directory.Build.props` and pass `-Version` to
-   the build script (the Store needs a higher version each upload).
+1. Versions: nothing to do. `tools/release/release.py` raises them with every
+   release, here and in the Store package (MAINTENANCE.md, "A new version for testers").
 2. Update the pinned pieces, then build and run the tests on the Windows PC:
    - `Microsoft.WindowsAppSDK` in `OneBrowser/OneBrowser.csproj` and `MSTest`
      in the tests project (newest stable on nuget.org).
