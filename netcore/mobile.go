@@ -115,6 +115,18 @@ func (x *Engine) Port() int {
 	return x.e.port()
 }
 
+// CloseProfileConnections closes the open connections through a profile. The
+// apps call it for Tor after a new address or exit country: a web view keeps
+// its connections, so sites would go on seeing the old one.
+func (x *Engine) CloseProfileConnections(id string) {
+	x.mu.Lock()
+	e := x.e
+	x.mu.Unlock()
+	if e != nil {
+		e.closeRoute(id)
+	}
+}
+
 // Stop closes the port and every connection.
 func (x *Engine) Stop() {
 	x.mu.Lock()
