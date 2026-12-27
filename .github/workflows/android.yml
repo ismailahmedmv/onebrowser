@@ -2,7 +2,8 @@ name: Android build
 
 # Builds the app, runs its unit tests and Android Lint, then its UI tests on an
 # emulator. Nothing is signed with the Play key or uploaded to Google.
-# Runs only when started by hand (Actions tab > Android build > Run workflow).
+# Runs only when started by hand (Actions tab > Android build > Run workflow), or
+# as the first part of play-testing.yml.
 # It uses GitHub's standard runner, which is free while the repo is public.
 on:
   workflow_dispatch:
@@ -11,12 +12,21 @@ on:
         description: Only the UI and accessibility tests, after fixing one of them
         type: boolean
         default: false
+      bundle:
+        description: Keep the release bundle (not signed), as for Google Play
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      bundle:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: android-${{ github.ref }}
+  group: android-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -51,7 +61,9 @@ jobs:
       - name: Release bundle (not signed) and Android Lint
         if: steps.debug.outcome == 'success' && !cancelled() && !inputs.ui_only
         working-directory: android
-        run: ./gradlew --no-daemon --continue :app:bundleRelease :app:lintRelease
+        run: |
+          ${{ inputs.bundle && 'export ONEBROWSER_VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))' || '' }}
+          ./gradlew --no-daemon --continue :app:bundleRelease :app:lintRelease
       - name: Native libraries fit Google Play's rules
         if: steps.debug.outcome == 'success' && !cancelled() && !inputs.ui_only
         run: |
@@ -69,3 +81,15 @@ jobs:
           name: one-browser-debug-apk
           path: android/app/build/outputs/apk/debug/*.apk
           retention-days: 7
+      # Only if everything above passed.
+      - name: The release bundle is what Google Play expects
+        if: inputs.bundle
+        run: tools/upload_play_testing.py --check android/app/build/outputs/bundle/release/app-release.aab
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.bundle
+        with:
+          name: release-bundle
+          path: android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          # Long enough to repeat a failed upload without building again.
+          retention-days: 5
