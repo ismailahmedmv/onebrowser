@@ -30,6 +30,9 @@ workflow):
   iPhone simulator, an iPad simulator and the Mac. The Mac waits for the other two,
   because GitHub's Macs are few and phones come first. A run of only the Mac
   (device: Mac) can't see other runs, so start it when no iPhone run is waiting.
+  GitHub's Intel Macs are often free sooner: they build the network engine, and
+  with `intel` on also run the iPhone and iPad tests, on iOS 26. That's for a first
+  look. It's slower, and some screen tests run out of time there.
 - **Android build:** the app, unit tests, Android Lint, and UI tests on an emulator.
 - **Windows build:** the app and its tests, and starts the zip and the Store package.
 - **Checks:** the network engine, its libraries' known security problems, the
