@@ -8,8 +8,9 @@ The same as the button: Actions tab > Release for testers > Run workflow. It
 needs `gh` signed in here, and nothing else of this computer.
 
 On GitHub it writes the version into every app, commits that to main, runs the
-checks, then builds and tests every app. TestFlight and Google Play's internal
-testing get theirs as soon as that app's tests pass. When every app is ready, the
+checks, then builds and tests the phone apps, and the other apps after them.
+TestFlight and Google Play's internal testing get theirs as soon as that app's
+tests pass. When every app is ready, the
 commit gets the tag v0.3.0. No step waits for a person, and nothing here can
 reach a public store.
 
@@ -47,9 +48,13 @@ BEFORE = {
     # "Security review": "….yml",      a second reader of everything since the last tag
     # "Full release test": "….yml",    every screen and setting, on every app
 }
-# Then the apps, side by side. Google Play is added in apps().
-APPS = {
+# Then the phone apps, side by side. Android is added in phones().
+PHONES = {
     "TestFlight": "testflight.yml",
+}
+# When those have ended, the other computers' apps, also if a phone app failed: each
+# one's result is worth having, and the release is only ready if all of them passed.
+OTHERS = {
     "Windows": "windows.yml",
 }
 PLAY, ANDROID = "play-testing.yml", "android.yml"
@@ -262,17 +267,21 @@ class Release:
                 self.say(f"{name}: {after['conclusion']}")
         return runs
 
+    def build(self, phones: dict[str, str]) -> dict[str, dict]:
+        """The phone apps, and when those have ended the others."""
+        return self.finish(phones) | self.finish(OTHERS)
 
-def apps(github, play: bool) -> tuple[dict[str, str], str]:
-    """The apps to build, and why Android isn't uploaded if it isn't."""
+
+def phones(github, play: bool) -> tuple[dict[str, str], str]:
+    """The phone apps to build, and why Android isn't uploaded if it isn't."""
     if not play:
-        return {**APPS, "Android": ANDROID}, "Google Play was left out this time."
+        return {**PHONES, "Android": ANDROID}, "Google Play was left out this time."
     # The very first upload is the owner's to start: with it, Google also sends whatever
     # is ready in Play Console for review.
     if not github.runs(PLAY, "status=success&per_page=1"):
-        return {**APPS, "Android": ANDROID}, ("Google Play has had no upload from GitHub yet. Start the first one by hand "
+        return {**PHONES, "Android": ANDROID}, ("Google Play has had no upload from GitHub yet. Start the first one by hand "
                                               "(MAINTENANCE.md, \"Google Play testing\"). After that it is part of every release.")
-    return {**APPS, "Android": PLAY}, ""
+    return {**PHONES, "Android": PLAY}, ""
 
 
 # The report
@@ -326,10 +335,10 @@ def release(version: str, play: bool, dry_run: bool) -> int:
         raise Stop("There are changes here that aren't committed.")
     current, known = current_version(ROOT), tags()
     check_version(version, current, known)
-    steps, android = apps(github, play)
+    steps, android = phones(github, play)
     if dry_run:
         print(f"One Browser {version} (the apps say {current} now). Nothing is changed or started.\n")
-        for number_, (name, workflow) in enumerate((*BEFORE.items(), *steps.items()), 1):
+        for number_, (name, workflow) in enumerate((*BEFORE.items(), *steps.items(), *OTHERS.items()), 1):
             print(f"{number_}. {name}: {workflow}")
         print("\n" + about(notes(version, android), changes(known)))
         return 0
@@ -346,7 +355,7 @@ def release(version: str, play: bool, dry_run: bool) -> int:
 
     runs = doing.finish(BEFORE)
     if all(item["conclusion"] == "success" for item in runs.values()):
-        runs |= doing.finish(steps)
+        runs |= doing.build(steps)
         ready = all(item["conclusion"] == "success" for item in runs.values())
     else:
         ready = False

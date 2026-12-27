@@ -1,7 +1,8 @@
 name: iPhone, iPad and Mac build
 
 # Builds the app and runs its tests on an iPhone simulator, an iPad simulator
-# and the Mac. Nothing here is signed with Apple keys or uploaded to Apple.
+# and the Mac. The iPhone and iPad go first, and the Mac waits for both, because
+# GitHub's Macs are few and all of these need one. Nothing here is signed with Apple keys or uploaded to Apple.
 # Runs only when started by hand (Actions tab > Run workflow), here or as the
 # first part of TestFlight (testflight.yml). It uses GitHub's standard Mac
 # runners, which are free while the repo is public.
@@ -56,10 +57,11 @@ jobs:
 
   app:
     needs: engine
+    if: inputs.device != 'Mac'
     strategy:
       fail-fast: false
       matrix:
-        device: ${{ fromJSON(inputs.archive && '["iPhone", "iPad"]' || inputs.device == 'all' && '["iPhone", "iPad", "Mac"]' || format('["{0}"]', inputs.device)) }}
+        device: ${{ fromJSON(inputs.archive && '["iPhone", "iPad"]' || inputs.device == 'all' && '["iPhone", "iPad"]' || format('["{0}"]', inputs.device)) }}
     name: ${{ matrix.device }}
     # Tor's Swift package (CTor) needs Xcode 27; the macOS 15 and 26 runners stop
     # at 26. If GitHub has none free for 15 minutes the job is cancelled: use
@@ -78,14 +80,7 @@ jobs:
           command -v xcodegen >/dev/null || brew install xcodegen
       - name: Tor country files and built-in bridges
         run: tools/fetch_tor_assets.sh --missing
-      - name: Tor for the Mac app
-        if: matrix.device == 'Mac'
-        run: tools/fetch_tor_mac.sh
-      - name: Build and test on the Mac
-        if: matrix.device == 'Mac'
-        run: tools/build_mac.sh
       - name: Build and test on the ${{ matrix.device }} simulator
-        if: matrix.device != 'Mac'
         env:
           DEVICE: ${{ matrix.device }}
           TESTS: ${{ inputs.tests }}
@@ -108,3 +103,31 @@ jobs:
           if-no-files-found: error
           # Long enough to repeat a failed upload without building again.
           retention-days: 5
+
+  mac:
+    name: Mac
+    needs: [engine, app]
+    # After the iPhone and iPad, also when one of them failed: the Mac's own result
+    # is still worth having, and theirs keeps the run red.
+    if: >-
+      !cancelled() && needs.engine.result == 'success' && !inputs.archive &&
+      (inputs.device == 'all' || inputs.device == 'Mac')
+    # As above.
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Get the network engine
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name engine
+          mkdir -p ios/Frameworks
+          tar -xzf engine.tar.gz -C ios/Frameworks
+          command -v xcodegen >/dev/null || brew install xcodegen
+      - name: Tor country files and built-in bridges
+        run: tools/fetch_tor_assets.sh --missing
+      - name: Tor for the Mac app
+        run: tools/fetch_tor_mac.sh
+      - name: Build and test on the Mac
+        run: tools/build_mac.sh
