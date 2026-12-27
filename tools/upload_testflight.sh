@@ -1,7 +1,7 @@
 #!/bin/bash
 # Signs the archive that tools/archive_ios.sh made and sends it to TestFlight:
 #   tools/upload_testflight.sh OneBrowser.xcarchive
-#   tools/upload_testflight.sh --check    only: does this Xcode know the options?
+#   tools/upload_testflight.sh --check OneBrowser.xcarchive    only the checks, without a key
 # The build is for testers in the team only. Apple won't give it to outside
 # testers or the App Store.
 #
@@ -14,17 +14,33 @@
 set -euo pipefail
 stop() { echo "$*" >&2; exit 1; }
 
-if [[ ${1:-} == --check ]]; then
-  HELP=$(xcodebuild -help)
-  for option in testFlightInternalTestingOnly app-store-connect destination signingStyle teamID; do
-    [[ $HELP == *"$option"* ]] || stop "This Xcode doesn't know the export option $option any more."
-  done
-  echo "Xcode knows every option the upload uses."
+CHECK=
+if [[ ${1:-} == --check ]]; then CHECK=1; shift; fi
+ARCHIVE=${1:?the archive to upload}
+
+# The archive comes from a computer that ran other people's build code, and the
+# key works for every app of the team. So sign One Browser, and nothing else.
+APP=$ARCHIVE/Products/Applications/PrivacyBrowser.app
+[[ -f $APP/Info.plist ]] || stop "There is no archive of One Browser at $ARCHIVE."
+[[ $(ls "$ARCHIVE/Products/Applications") == PrivacyBrowser.app &&
+  $(plutil -extract ApplicationProperties.ApplicationPath raw "$ARCHIVE/Info.plist") == Applications/PrivacyBrowser.app &&
+  $(plutil -extract CFBundleIdentifier raw "$APP/Info.plist") == app.onebrowser ]] ||
+  stop "The archive holds something other than One Browser."
+# Everything the app needs is built into it. App Store Connect also refuses
+# frameworks that weren't signed in the archive.
+NESTED=$(find "$APP" \( -name '*.framework' -o -name '*.dylib' -o -name '*.appex' -o -name '*.app' \) ! -path "$APP")
+[[ -z $NESTED ]] || stop "The app has code inside it that needs its own signature: $NESTED"
+
+# An option that Xcode no longer knows could be left out without a word.
+HELP=$(xcodebuild -help)
+for option in testFlightInternalTestingOnly app-store-connect destination signingStyle teamID; do
+  [[ $HELP == *"$option"* ]] || stop "This Xcode doesn't know the export option $option any more."
+done
+if [[ $CHECK ]]; then
+  echo "Ready to sign and upload."
   exit 0
 fi
 
-ARCHIVE=${1:?the archive to upload}
-[[ -d $ARCHIVE/Products/Applications ]] || stop "There is no archive at $ARCHIVE."
 # Say which one is wrong, never what is in it.
 [[ ${ASC_KEY_ID:-} =~ ^[A-Z0-9]{10}$ ]] || stop "ASC_KEY_ID is missing or isn't a key ID (10 letters and digits)."
 [[ ${ASC_ISSUER_ID:-} =~ ^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$ ]] || stop "ASC_ISSUER_ID is missing or isn't an issuer ID."
@@ -59,8 +75,8 @@ if ! xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportPath "$WORK/export
   echo "Apple didn't take the build:" >&2
   { grep -iE 'error|ITMS-|NSLocalized|suggestion' "$WORK/log" || tail -n 20 "$WORK/log"; } |
     sed -E -e 's/(Apple|iPhone|iOS) (Distribution|Development|Developer|Team Provisioning Profile): [^"()]*/\1 \2: … /g' \
-      -e 's/[[:alnum:]._%+-]+@[[:alnum:].-]+/…/g' -e "s/$ASC_KEY_ID/…/g" -e "s/$ASC_ISSUER_ID/…/g" |
-    awk '!seen[$0]++' | head -n 40 >&2
+      -e 's/([Tt]eam) "[^"]*"/\1 "…"/g' -e 's/[[:alnum:]._%+-]+@[[:alnum:].-]+/…/g' -e "s/$ASC_KEY_ID/…/g" -e "s/$ASC_ISSUER_ID/…/g" |
+    awk '!seen[$0]++ && ++n <= 40' >&2 || true
   if grep -qi 'cloud signing permission\|cloud-managed distribution' "$WORK/log"; then
     echo "The key needs the Admin role. With a lower one, Apple doesn't sign for the App Store." >&2
   elif grep -qi 'agreement' "$WORK/log"; then

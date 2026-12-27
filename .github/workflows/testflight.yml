@@ -74,10 +74,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh run download "$GITHUB_RUN_ID" --name archive --dir "$RUNNER_TEMP"
-          tar -xzf "$RUNNER_TEMP/archive.tar.gz" -C "$RUNNER_TEMP"
+          mkdir "$RUNNER_TEMP/tested"
+          tar -xzf "$RUNNER_TEMP/archive.tar.gz" -C "$RUNNER_TEMP/tested"
       - name: Sign and send to TestFlight
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
-        run: tools/upload_testflight.sh "$RUNNER_TEMP/OneBrowser.xcarchive"
+        run: tools/upload_testflight.sh "$RUNNER_TEMP/tested/OneBrowser.xcarchive"

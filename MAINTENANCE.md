@@ -64,11 +64,13 @@ environment without protection:
    add the branch `main`.
 4. In App Store Connect: Users and Access > Integrations > App Store Connect API >
    Team Keys > +, with the role **Admin**. Apple signs for the App Store only for
-   that role. The `.p8` file can be downloaded once.
+   that role. The `.p8` file can be downloaded once. If the page asks you to
+   request access first, the Account Holder does that there.
 5. Back in the environment, under **Environment secrets**, add:
    - `ASC_KEY_ID`: the key's ID
    - `ASC_ISSUER_ID`: the issuer ID above the list of keys
    - `ASC_KEY_P8`: the whole text of the `.p8` file
+6. Move the `.p8` file to a password manager and delete the download.
 
 Add them there, not under "Secrets and variables", where every workflow could read
 them. The run checks the protection first and stops if something is missing.
@@ -77,6 +79,10 @@ One key works for every app in the same Apple team, and it doesn't expire. An
 Admin key can change everything in the team's App Store Connect, so if it ever
 gets out, revoke it there at once and make a new one. No certificate or profile
 is needed: Apple keeps those and signs with them.
+
+GitHub's builds are numbered from 101. If Apple says a build number was used
+when you upload from a Mac, raise `CURRENT_PROJECT_VERSION` in `ios/project.yml`
+above the number that TestFlight shows.
 
 If TestFlight says "Missing Compliance", open the build there and answer Apple's
 questions about encryption.

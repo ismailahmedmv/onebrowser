@@ -14,7 +14,7 @@ stop() { echo "$*" >&2; exit 1; }
 (cd ios && xcodegen generate --quiet)
 # The app's entitlements are part of its signature, so an unsigned archive has
 # none, and Apple would sign the app without them.
-if grep -q 'CODE_SIGN_ENTITLEMENTS\[sdk=iphone' ios/PrivacyBrowser.xcodeproj/project.pbxproj; then
+if grep CODE_SIGN_ENTITLEMENTS ios/PrivacyBrowser.xcodeproj/project.pbxproj | grep -v 'sdk=macosx'; then
   stop "The iPhone app has entitlements now. Sign the archive with them first (CODE_SIGN_IDENTITY=- and AD_HOC_CODE_SIGNING_ALLOWED=YES), then take this check out."
 fi
 
@@ -26,14 +26,9 @@ xcodebuild archive -project ios/PrivacyBrowser.xcodeproj -scheme PrivacyBrowser 
   ${BUILD:+"CURRENT_PROJECT_VERSION=$BUILD"} CODE_SIGNING_ALLOWED=NO -quiet
 
 APP=$ARCHIVE/Products/Applications/PrivacyBrowser.app
-info() { /usr/libexec/PlistBuddy -c "Print :$1" "$APP/Info.plist"; }
+info() { plutil -extract "$1" raw "$APP/Info.plist"; }
 [[ -f $APP/Info.plist ]] || stop "The archive has no app in it."
-[[ $(info CFBundleIdentifier) == app.onebrowser ]] || stop "The archive is of another app: $(info CFBundleIdentifier)"
 for file in PrivacyInfo.xcprivacy list-keys.txt privacy-policy.md licenses.json Tor/geoip; do
   [[ -s $APP/$file ]] || stop "The app is missing $file."
 done
-# Everything the app needs is built into it. App Store Connect refuses
-# frameworks that weren't signed in the archive.
-NESTED=$(find "$APP" -name '*.framework' -o -name '*.dylib' -o -name '*.appex')
-[[ -z $NESTED ]] || stop "The app has code inside it that needs its own signature: $NESTED"
 echo "One Browser $(info CFBundleShortVersionString) ($(info CFBundleVersion)), built with the $(info DTSDKName) SDK, not signed yet"
