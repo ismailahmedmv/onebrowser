@@ -1,0 +1,49 @@
+name: Tunnel tests
+
+# Country profiles, Tor and private DNS in the real apps, against test servers
+# that run inside the same job (netcore/lab_test.go). Runs only when started by
+# hand (Actions tab > Tunnel tests > Run workflow), on GitHub's standard
+# runners, which are free while the repo is public. Uses no secrets.
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: Android tests to run, such as t06_leaks (empty for all)
+        default: ""
+  push:
+    branches: [tunnel-tests]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tunnels-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: Android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: netcore/go.mod
+          cache-dependency-path: netcore/go.sum
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+      - name: Network engine for Android
+        run: tools/build_netcore.sh android
+      - name: Tor country files and built-in bridges
+        run: tools/fetch_tor_assets.sh --missing
+      - name: Tunnel tests on an emulator
+        env:
+          ONLY: ${{ inputs.only }}
+        run: |
+          sudo chmod 666 /dev/kvm
+          read -ra tests <<< "$ONLY"
+          tools/tunnels/android.sh ${tests[@]+"${tests[@]}"}
