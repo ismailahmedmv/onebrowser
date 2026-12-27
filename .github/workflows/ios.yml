@@ -2,8 +2,9 @@ name: iPhone, iPad and Mac build
 
 # Builds the app and runs its tests on an iPhone simulator, an iPad simulator
 # and the Mac. Nothing here is signed with Apple keys or uploaded to Apple.
-# Runs only when started by hand (Actions tab > Run workflow). It uses GitHub's
-# standard Mac runners, which are free while the repo is public.
+# Runs only when started by hand (Actions tab > Run workflow), here or as the
+# first part of TestFlight (testflight.yml). It uses GitHub's standard Mac
+# runners, which are free while the repo is public.
 on:
   workflow_dispatch:
     inputs:
@@ -13,13 +14,22 @@ on:
       tests:
         description: Only these tests (for iPhone and iPad), such as PrivacyBrowserUITests/BrowserUITests
         default: ""
+      archive:
+        description: iPhone and iPad only, and keep the unsigned app for TestFlight
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      device: { type: string, default: all }
+      tests: { type: string, default: "" }
+      archive: { type: boolean, default: false }
 
 permissions:
   contents: read
   actions: read
 
 concurrency:
-  group: ios-${{ github.ref }}-${{ inputs.device }}
+  group: ios-${{ github.workflow }}-${{ github.ref }}-${{ inputs.device }}
   cancel-in-progress: true
 
 jobs:
@@ -49,7 +59,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: ${{ fromJSON(inputs.device == 'all' && '["iPhone", "iPad", "Mac"]' || format('["{0}"]', inputs.device)) }}
+        device: ${{ fromJSON(inputs.archive && '["iPhone", "iPad"]' || inputs.device == 'all' && '["iPhone", "iPad", "Mac"]' || format('["{0}"]', inputs.device)) }}
     name: ${{ matrix.device }}
     # Tor's Swift package (CTor) needs Xcode 27; the macOS 15 and 26 runners stop
     # at 26. If GitHub has none free for 15 minutes the job is cancelled: use
@@ -82,10 +92,19 @@ jobs:
         run: |
           read -ra tests <<< "$TESTS"
           tools/test_ios.sh "$DEVICE" ${tests[@]+"${tests[@]}"}
-      # The App Store build is for real devices, so check that one compiles too.
-      - name: Release build for real iPhones and iPads (not signed)
-        if: matrix.device == 'iPhone' && inputs.tests == '' && !cancelled()
+      # The App Store build is for real devices, so check that one too.
+      - name: Build for real iPhones and iPads (not signed)
+        if: matrix.device == 'iPhone' && (inputs.tests == '' || inputs.archive) && !cancelled()
         run: |
-          xcodebuild build -project ios/PrivacyBrowser.xcodeproj -scheme PrivacyBrowser \
-            -configuration Release -destination 'generic/platform=iOS' \
-            -derivedDataPath "$RUNNER_TEMP/device" CODE_SIGNING_ALLOWED=NO -quiet
+          tools/upload_testflight.sh --check
+          # Above every build number used before GitHub made them.
+          tools/archive_ios.sh "$RUNNER_TEMP/OneBrowser.xcarchive" $((100 + GITHUB_RUN_NUMBER))
+          tar -czf archive.tar.gz -C "$RUNNER_TEMP" OneBrowser.xcarchive
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.device == 'iPhone' && inputs.archive
+        with:
+          name: archive
+          path: archive.tar.gz
+          if-no-files-found: error
+          # Long enough to approve the upload.
+          retention-days: 5

@@ -1,0 +1,71 @@
+#!/bin/bash
+# Signs the archive that tools/archive_ios.sh made and sends it to TestFlight:
+#   tools/upload_testflight.sh OneBrowser.xcarchive
+#   tools/upload_testflight.sh --check    only: does this Xcode know the options?
+# The build is for testers in the team only. Apple won't give it to outside
+# testers or the App Store.
+#
+# Apple keeps the certificate and signs with it, so an App Store Connect key with
+# the Admin role is all this needs. It comes in three environment variables:
+#   ASC_KEY_ID      the key's ID, 10 letters and digits
+#   ASC_ISSUER_ID   the issuer ID above the list of keys
+#   ASC_KEY_P8      the whole text of the AuthKey_….p8 file
+# On GitHub they are secrets of the environment "testflight" (MAINTENANCE.md).
+set -euo pipefail
+stop() { echo "$*" >&2; exit 1; }
+
+if [[ ${1:-} == --check ]]; then
+  HELP=$(xcodebuild -help)
+  for option in testFlightInternalTestingOnly app-store-connect destination signingStyle teamID; do
+    [[ $HELP == *"$option"* ]] || stop "This Xcode doesn't know the export option $option any more."
+  done
+  echo "Xcode knows every option the upload uses."
+  exit 0
+fi
+
+ARCHIVE=${1:?the archive to upload}
+[[ -d $ARCHIVE/Products/Applications ]] || stop "There is no archive at $ARCHIVE."
+# Say which one is wrong, never what is in it.
+[[ ${ASC_KEY_ID:-} =~ ^[A-Z0-9]{10}$ ]] || stop "ASC_KEY_ID is missing or isn't a key ID (10 letters and digits)."
+[[ ${ASC_ISSUER_ID:-} =~ ^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$ ]] || stop "ASC_ISSUER_ID is missing or isn't an issuer ID."
+
+umask 077
+WORK=$(mktemp -d "${RUNNER_TEMP:-/tmp}/testflight.XXXXXX")
+trap 'rm -rf "$WORK"' EXIT
+printf '%s\n' "${ASC_KEY_P8:-}" | tr -d '\r' > "$WORK/key.p8"
+export -n ASC_KEY_P8
+unset ASC_KEY_P8
+openssl pkey -in "$WORK/key.p8" -noout 2> /dev/null ||
+  stop "ASC_KEY_P8 is missing or incomplete. It is the whole text of the .p8 file, with its BEGIN and END lines."
+
+cat > "$WORK/options.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>method</key><string>app-store-connect</string>
+  <key>destination</key><string>upload</string>
+  <key>testFlightInternalTestingOnly</key><true/>
+  <key>signingStyle</key><string>automatic</string>
+  <key>teamID</key><string>28N8SZTF84</string>
+</dict></plist>
+PLIST
+
+# Anyone can read the log of a run on GitHub, so show only what went wrong, and
+# leave out names and addresses.
+if ! xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportPath "$WORK/export" \
+  -exportOptionsPlist "$WORK/options.plist" -allowProvisioningUpdates \
+  -authenticationKeyPath "$WORK/key.p8" -authenticationKeyID "$ASC_KEY_ID" \
+  -authenticationKeyIssuerID "$ASC_ISSUER_ID" > "$WORK/log" 2>&1; then
+  echo "Apple didn't take the build:" >&2
+  { grep -iE 'error|ITMS-|NSLocalized|suggestion' "$WORK/log" || tail -n 20 "$WORK/log"; } |
+    sed -E -e 's/(Apple|iPhone|iOS) (Distribution|Development|Developer|Team Provisioning Profile): [^"()]*/\1 \2: … /g' \
+      -e 's/[[:alnum:]._%+-]+@[[:alnum:].-]+/…/g' -e "s/$ASC_KEY_ID/…/g" -e "s/$ASC_ISSUER_ID/…/g" |
+    awk '!seen[$0]++' | head -n 40 >&2
+  if grep -qi 'cloud signing permission\|cloud-managed distribution' "$WORK/log"; then
+    echo "The key needs the Admin role. With a lower one, Apple doesn't sign for the App Store." >&2
+  elif grep -qi 'agreement' "$WORK/log"; then
+    echo "The Account Holder has to accept Apple's new agreement in App Store Connect (Business) first." >&2
+  fi
+  exit 1
+fi
+echo "Uploaded. It shows in App Store Connect > TestFlight after Apple has processed it."

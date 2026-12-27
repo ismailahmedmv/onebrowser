@@ -36,7 +36,50 @@ workflow):
 They sign nothing with the store keys and upload nothing to a store. What they
 print and the builds they keep can be read by anyone.
 
+- **TestFlight:** the only one that signs and uploads, and only after the
+  owner approves that run (below).
+
 In onebrowser-lists, **Rebuild lists** runs by itself every Monday.
+
+## TestFlight
+
+**TestFlight** (Actions tab > TestFlight > Run workflow) builds the iPhone and
+iPad app from `main`, runs its tests on both simulators, and then waits. GitHub
+asks the owner to approve: open the run > Review deployments > testflight >
+Approve and deploy. Only then does one last job sign the app and send it to
+TestFlight. It is free, and needs no Mac of your own.
+
+The build is for testers in the team only (`testFlightInternalTestingOnly`).
+Apple won't give it to outside testers or the App Store. An App Store build
+still comes from `tools/build.sh ios` on a Mac.
+
+Setting up, once. The order matters, because the key must never be in an
+environment without protection:
+
+1. In this repo: Settings > Environments > New environment, called `testflight`.
+2. Turn on **Required reviewers**, add yourself, and leave "Prevent self-review"
+   off. Turn off **Allow administrators to bypass configured protection rules**.
+   Save the protection rules.
+3. Under **Deployment branches and tags**, choose "Selected branches and tags" and
+   add the branch `main`.
+4. In App Store Connect: Users and Access > Integrations > App Store Connect API >
+   Team Keys > +, with the role **Admin**. Apple signs for the App Store only for
+   that role. The `.p8` file can be downloaded once.
+5. Back in the environment, under **Environment secrets**, add:
+   - `ASC_KEY_ID`: the key's ID
+   - `ASC_ISSUER_ID`: the issuer ID above the list of keys
+   - `ASC_KEY_P8`: the whole text of the `.p8` file
+
+Add them there, not under "Secrets and variables", where every workflow could read
+them. The run checks the protection first and stops if something is missing.
+
+One key works for every app in the same Apple team, and it doesn't expire. An
+Admin key can change everything in the team's App Store Connect, so if it ever
+gets out, revoke it there at once and make a new one. No certificate or profile
+is needed: Apple keeps those and signs with them.
+
+If TestFlight says "Missing Compliance", open the build there and answer Apple's
+questions about encryption.
 
 ## Signed lists
 
@@ -101,7 +144,7 @@ same small job:
      into an app.
 5. **Test:** `tools/build.sh test`. Then open canyoublockit.com, a country
    profile and a Tor tab in the simulators, and the "What sites see" check.
-6. **Build and upload:** `tools/build.sh ios` (TestFlight) and
+6. **Build and upload:** `tools/build.sh ios` (TestFlight and the App Store) and
    `ONEBROWSER_KS_PASS=... tools/build.sh android` (upload the `.aab` in Play
    Console). Submit both for review.
 
