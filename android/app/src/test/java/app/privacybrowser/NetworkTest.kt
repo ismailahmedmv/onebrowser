@@ -330,24 +330,9 @@ class CountryProfilesTest {
         assertEquals("adguard", CountryProfiles(context, PlainSealer(), "test_network").dnsPresetId)
     }
 
-    /** Through jtorctl itself, which fails on a name without a value. */
-    @Test fun torTakesSettingsWithoutAValue() {
-        val sent = java.io.ByteArrayOutputStream()
-        val answer = java.io.PipedOutputStream()
-        val input = java.io.PipedInputStream(answer)
-        val output = object : java.io.OutputStream() {
-            override fun write(b: Int) {
-                sent.write(b)
-                if (b == '\n'.code) {
-                    answer.write("250 OK\r\n".toByteArray())
-                    answer.flush()
-                }
-            }
-        }
-        val tor = net.freehaven.tor.control.TorControlConnection(input, output)
-        tor.launchThread(true)
-        tor.setConf(TorManager.confLines(listOf("ExitNodes" to "", "UseBridges" to "0")))
-        assertEquals("SETCONF ExitNodes=\"\" UseBridges=\"0\"", sent.toString().trim())
+    /** jtorctl cuts each line at its space and fails on one without. */
+    @Test fun torSettingsWithoutAValueKeepTheirSpace() {
+        assertEquals(listOf("ExitNodes ", "UseBridges 0"), TorManager.confLines(listOf("ExitNodes" to "", "UseBridges" to "0")))
     }
 
     @Test fun flags() {

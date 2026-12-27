@@ -155,23 +155,27 @@ try {
 
   # The real Tor network, lightly: a few small pages.
   Write-Host '--- Tor'
-  # What a page shows, read through WebView2's debugging port.
-  $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222'
-  function Pages { try { @(Invoke-RestMethod 'http://127.0.0.1:9222/json/list' -TimeoutSec 5 -NoProxy | ForEach-Object { $_ }) } catch { @() } }
+  # What the page shows: click in it, select all, copy.
+  Add-Type -AssemblyName System.Windows.Forms
+  Add-Type 'using System; using System.Runtime.InteropServices; public static class Mouse {
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e); }'
   function Page-Text([string] $Word) {
-    foreach ($page in Pages | Where-Object { $_.type -eq 'page' }) {
-      $socket = [Net.WebSockets.ClientWebSocket]::new()
-      try {
-        $socket.ConnectAsync($page.webSocketDebuggerUrl, [Threading.CancellationToken]::None).Wait(5000) | Out-Null
-        $ask = [Text.Encoding]::UTF8.GetBytes('{"id":1,"method":"Runtime.evaluate","params":{"expression":"document.body.innerText","returnByValue":true}}')
-        $socket.SendAsync([ArraySegment[byte]]::new($ask), 'Text', $true, [Threading.CancellationToken]::None).Wait(5000) | Out-Null
-        $buffer = [byte[]]::new(65536)
-        $got = $socket.ReceiveAsync([ArraySegment[byte]]::new($buffer), [Threading.CancellationToken]::None)
-        if (-not $got.Wait(5000)) { continue }
-        $text = ([Text.Encoding]::UTF8.GetString($buffer, 0, $got.Result.Count) | ConvertFrom-Json).result.result.value
-        if ("$text".Contains($Word)) { return [string]$text }
-      } catch { } finally { $socket.Dispose() }
-    }
+    $p = Get-Process OneBrowser -ErrorAction SilentlyContinue
+    if (-not $p -or $p.MainWindowHandle -eq 0) { return '' }
+    [Mouse]::ShowWindow($p.MainWindowHandle, 3) | Out-Null
+    [Mouse]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
+    $area = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+    [Mouse]::SetCursorPos($area.Width / 2, $area.Height * 0.7) | Out-Null
+    [Mouse]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [Mouse]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 300
+    Set-Clipboard ' '
+    [Windows.Forms.SendKeys]::SendWait('^a'); Start-Sleep -Milliseconds 300
+    [Windows.Forms.SendKeys]::SendWait('^c'); Start-Sleep -Milliseconds 500
+    $script:copied = "$(Get-Clipboard -Raw)"
+    if ($script:copied.Contains($Word)) { return $script:copied }
     return ''
   }
   function Country-Of([string] $Ip) {
@@ -187,7 +191,11 @@ try {
       Wait-For 25 { $script:text = Page-Text 'IsTor'; $script:text } | Out-Null
       if (-not $script:text) { Open 'https://check.torproject.org/api/ip' }
     }
-    if (-not $script:text) { Write-Host "      Open pages: $((Pages | ForEach-Object { "$($_.url) '$($_.title)'" }) -join ' | ')" }
+    if (-not $script:text) {
+      Write-Host "      The page shows '$script:copied'. History:"
+      Get-Content (Join-Path $Data 'library/history.jsonl') -Tail 5 -ErrorAction SilentlyContinue
+      Get-Process OneBrowser, onecore-host, tor -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "      $($_.Name) $($_.MainWindowTitle)" }
+    }
     Check ($script:text -match '"IsTor":\s*true') "Exit country ${code}: the Tor Project says this is Tor ($script:text)"
     $script:text = ''
     Open 'https://api.country.is/'

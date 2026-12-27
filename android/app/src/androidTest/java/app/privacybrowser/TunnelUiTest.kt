@@ -562,6 +562,11 @@ class TunnelUiTest {
         val onion = "2gzyxa5ihm7nsggfxnu52rck2vv4rvmdlkiu3zzui5du4xyclen53wid.onion"
         val start = now()
         type("https://$onion/")
+        // Finding an onion site takes Tor a while the first time.
+        repeat(2) {
+            waitFor(40) { onTab { it.title }.contains("Tor Project") || onTab { it.loadError } != null }
+            if (onTab { it.loadError } != null) type("https://$onion/")
+        }
         waitFor(90) { onTab { it.title }.contains("Tor Project") || onTab { it.loadError } != null || onTab { it.insecureFallback } != null }
         say("      The Tor Project's onion site: ${onTab { it.title }} ${onTab { it.loadError }} ${onTab { it.insecureFallback }}")
         check(events(start).none { it.kind == "dns" && it.host.endsWith(".onion") }, "The network's DNS never hears an onion name")
@@ -575,7 +580,7 @@ class TunnelUiTest {
         compose.onNodeWithText(name).performScrollTo().performClick()
         compose.waitForIdle()
         compose.onNode(androidx.compose.ui.test.isToggleable()).performScrollTo().performClick()
-        val ok = waitForTor(300)
+        val ok = waitForTor(if (manager.network.tor.state is app.privacybrowser.network.TorManager.State.Failed) 5 else 300)
         check(ok, "$name: Tor connects (${manager.network.tor.problem})")
         closeTorSettings()
         if (!ok) return
