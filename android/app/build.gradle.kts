@@ -15,7 +15,9 @@ android {
         applicationId = "app.onebrowser"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
+        // Google Play takes each number once, and only higher ones. GitHub's builds for
+        // Play set their own, from 101 (.github/workflows/android.yml).
+        versionCode = System.getenv("ONEBROWSER_VERSION_CODE")?.toInt() ?: 2
         versionName = "0.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // What onecore.aar has (tools/build_netcore.sh). Without this, a 32-bit Intel
