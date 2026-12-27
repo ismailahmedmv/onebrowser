@@ -32,7 +32,7 @@ NESTED=$(find "$APP" \( -name '*.framework' -o -name '*.dylib' -o -name '*.appex
 [[ -z $NESTED ]] || stop "The app has code inside it that needs its own signature: $NESTED"
 
 # An option that Xcode no longer knows could be left out without a word.
-HELP=$(xcodebuild -help)
+HELP=$(xcodebuild -help 2>&1)
 for option in testFlightInternalTestingOnly app-store-connect destination signingStyle teamID; do
   [[ $HELP == *"$option"* ]] || stop "This Xcode doesn't know the export option $option any more."
 done
