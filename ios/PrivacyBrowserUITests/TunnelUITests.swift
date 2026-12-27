@@ -300,7 +300,9 @@ final class TunnelUITests: XCTestCase {
         check(events(after: start).contains { $0.note == "rtc page is off" }, "WebRTC is off on a site with its own profile")
 
         // The app is put away, stopped and started again.
+        #if !targetEnvironment(macCatalyst)
         XCUIDevice.shared.press(.home)
+        #endif
         Thread.sleep(forTimeInterval: 3)
         app.terminate()
         start = now()
