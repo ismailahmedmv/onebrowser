@@ -155,13 +155,15 @@ try {
 
   # The real Tor network, lightly: a few small pages.
   Write-Host '--- Tor'
-  function Page-Text([string] $Word) {
+  function Shown {
     $p = Get-Process OneBrowser -ErrorAction SilentlyContinue
     if (-not $p -or $p.MainWindowHandle -eq 0) { return }
     $window = [System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
-    $window.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) |
-      ForEach-Object { $_.Current.Name } | Where-Object { $_ -like "*{*$Word*" } | Select-Object -Last 1
+    foreach ($one in $window.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition)) {
+      try { $one.Current.Name } catch { }
+    }
   }
+  function Page-Text([string] $Word) { [string](Shown | Where-Object { $_ -like "*{*$Word*" } | Select-Object -Last 1) }
   foreach ($code in 'DE', 'NL') {
     $start = Now
     Set-Network @() @{ torEnabled = $true; torExitCountry = $code; defaultProfileId = 'tor' }
@@ -172,6 +174,7 @@ try {
       Wait-For 25 { $script:text = Page-Text 'IsTor'; $script:text } | Out-Null
       if (-not $script:text) { Open 'https://check.torproject.org/api/ip' }
     }
+    if (-not $script:text) { Write-Host "      The window shows: $((Shown | Where-Object { $_ } | Select-Object -Unique) -join ' | ')" }
     Check ($script:text -match '"IsTor":\s*true') "Exit country ${code}: the Tor Project says this is Tor ($script:text)"
     $script:text = ''
     Open 'https://api.country.is/'
