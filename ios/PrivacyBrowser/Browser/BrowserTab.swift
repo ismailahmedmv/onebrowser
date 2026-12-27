@@ -190,7 +190,7 @@ final class BrowserTab: NSObject, Identifiable {
     @ObservationIgnored private var readerNavigation = false
 
     /// Shows the page as plain text and pictures. Returns false if the page
-    /// has no article to show. Back returns to the page.
+    /// has no article to show. `goBack` returns to the page.
     @discardableResult
     func showReader() async -> Bool {
         guard let pageURL = url, let script = ReaderScript.source else { return false }
@@ -206,7 +206,12 @@ final class BrowserTab: NSObject, Identifiable {
     func findOnPage() {
         webView.findInteraction?.presentFindNavigator(showingReplace: false)
     }
-    func goBack() { webView.goBack() }
+    func goBack() {
+        // WebKit's history has no entry for Reader View: its own "back" would
+        // go to the page before the article. So open the article again.
+        if isReader, let url { return load(url) }
+        webView.goBack()
+    }
     func goForward() { webView.goForward() }
 
     func continueInsecure() {
