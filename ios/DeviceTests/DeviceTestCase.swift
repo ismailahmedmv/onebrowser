@@ -71,7 +71,14 @@ class DeviceTestCase: XCTestCase {
     func menu(_ item: String) {
         wait(button("More"), "More").tap()
         let choice = wait(app.buttons.matching(NSPredicate(format: "label == %@", item)).firstMatch, "\(item) in the More menu")
-        for _ in 0..<3 where !choice.isHittable { app.swipeUp(velocity: .slow) }
+        // On a web page the menu is longer than its space. A swipe outside it would close it.
+        for _ in 0..<3 where !choice.isHittable {
+            let from = app.buttons["Bookmarks, History and Downloads"].firstMatch
+            guard from.isHittable else { break }
+            let start = from.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -220)))
+            sleep(1)
+        }
         choice.tap()
     }
 
@@ -174,9 +181,11 @@ class DeviceTestCase: XCTestCase {
     }
 
     /// The words on the web page.
-    var pageText: String {
-        let page = app.webViews.firstMatch
-        guard page.exists, let top = try? page.snapshot() else { return "" }
+    var pageText: String { words(in: app.webViews.firstMatch) }
+
+    /// Read in one go: a page can change between asking for one text and the next.
+    func words(in element: XCUIElement) -> String {
+        guard element.exists, let top = try? element.snapshot() else { return "" }
         var words: [String] = []
         func walk(_ element: XCUIElementSnapshot) {
             if !element.label.isEmpty, element.label != words.last { words.append(element.label) }

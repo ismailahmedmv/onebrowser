@@ -44,6 +44,8 @@ final class DeviceEverydayTests: DeviceTestCase {
     }
 
     func testPrivateTabKeepsNothing() throws {
+        // The history of earlier tests has the same pages.
+        clearEverything()
         let site = try saveCookie("normaltab5")
         menu("New Private Tab")
         XCTAssertTrue(app.staticTexts["Private Browsing"].waitForExistence(timeout: 10))
@@ -114,7 +116,9 @@ final class DeviceEverydayTests: DeviceTestCase {
         if delete.waitForExistence(timeout: 3) { delete.tap() }
     }
 
+    /// With a page before the article, so that leaving must go to the article.
     func testReaderView() {
+        open("example.com")
         open("en.wikipedia.org/wiki/Maldives")
         menu("Reader View")
         sleep(3)
@@ -122,8 +126,13 @@ final class DeviceEverydayTests: DeviceTestCase {
         XCTAssertFalse(app.alerts.firstMatch.exists, "Reader View found no article")
         XCTAssertTrue(pageSays("Maldives"))
         menu("Leave Reader View")
-        sleep(2)
-        XCTAssertTrue(menuHas("Reader View"), "Didn't go back to the page")
+        sleep(3)
+        waitForPage()
+        shot("After leaving Reader View")
+        let normal = menuHas("Reader View")
+        note("After leaving Reader View: \(addressShown), \(normal ? "the normal page" : "still Reader View")")
+        XCTAssertEqual(addressShown, "en.wikipedia.org", "Leaving Reader View didn't go to the article")
+        XCTAssertTrue(normal, "Leaving Reader View did nothing")
     }
 
     func testFindOnPage() {
@@ -133,8 +142,7 @@ final class DeviceEverydayTests: DeviceTestCase {
         app.typeText("island")
         sleep(3)
         shot("Find on Page")
-        let labels = (app.staticTexts.allElementsBoundByIndex.suffix(30).map(\.label)).joined(separator: "\n")
-        note("Find on Page: \(firstMatch("[0-9,]+ (of|/) [0-9,]+", in: labels) ?? "count not read, see the picture")")
+        note("Find on Page: \(firstMatch("[0-9,]+ (of|/) [0-9,]+", in: words(in: app)) ?? "count not read, see the picture")")
         XCTAssertEqual(app.state, .runningForeground)
     }
 

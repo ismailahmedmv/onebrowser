@@ -64,7 +64,9 @@ def main():
             continue
         lines.append(f"## {result}: {test} ({duration})")
         for text in details:
-            lines += ["- " + text.strip().replace("\n", "\n  ")]
+            text = text.strip()
+            # Xcode can list every element on the screen; the rest is in the .xcresult.
+            lines += ["- " + (text if len(text) < 1500 else text[:1500] + " ...").replace("\n", "\n  ")]
         if test in shots:
             lines.append(f"- {len(shots[test])} pictures: " + ", ".join(shots[test]))
         lines.append("")

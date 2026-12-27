@@ -64,15 +64,14 @@ final class DeviceBlockingTests: DeviceTestCase {
             openSettings()
             turn("Reject Cookie Pop-ups", on: false)
             closeSettings()
-            clearEverything()
             open(site)
             sleep(6)
             let shows = firstMatch(accept, in: pageText) != nil
             shot("\(site.prefix(while: { $0 != "/" })) setting off")
+            clearEverything()
             openSettings()
             turn("Reject Cookie Pop-ups", on: true)
             closeSettings()
-            clearEverything()
             guard shows else { tried.append("\(site) showed no cookie pop-up"); continue }
             open(site)
             sleep(8)
@@ -80,6 +79,7 @@ final class DeviceBlockingTests: DeviceTestCase {
             shot("\(site.prefix(while: { $0 != "/" })) setting on")
             note("\(site): pop-up with the setting off, \(left == nil ? "none" : "still there") with it on")
             XCTAssertNil(left, "The cookie pop-up on \(site) is still there")
+            clearEverything()
             proven += 1
         }
         if !tried.isEmpty { note(tried.joined(separator: "\n")) }
@@ -106,6 +106,8 @@ final class DeviceBlockingTests: DeviceTestCase {
             note("\(name): \(problem ?? "opened"), \(seen.map { "ad words seen: \($0)" } ?? "no ad words seen")")
             XCTAssertNil(seen, "An ad showed in \(name)")
         }
+        // Playing videos can keep the app from closing in time for the next test.
+        clearEverything()
     }
 
     func testHTTPSOnly() throws {
