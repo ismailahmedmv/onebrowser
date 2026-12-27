@@ -45,6 +45,8 @@ class TorManager(private val context: Context) {
     var onSocksPortChange: ((Int) -> Unit)? = null
     /** Tor has connected. */
     var onReady: (() -> Unit)? = null
+    /** Tor uses other circuits now (a new address, exit country or bridge). Not on the main thread. */
+    var onRouteChange: (() -> Unit)? = null
 
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
@@ -198,9 +200,9 @@ class TorManager(private val context: Context) {
         pending = emptyList()
         worker.execute {
             runCatching {
-                // jtorctl quotes "Key value" itself; a bare "Key" resets it to Tor's default.
-                conn.setConf(confs.map { (key, value) -> if (value.isEmpty()) key else "$key $value" })
+                conn.setConf(confLines(confs))
             }.onSuccess {
+                onRouteChange?.invoke()
                 // Turning Tor back on opens a new SOCKS port, and Tor doesn't
                 // report again that it had already connected.
                 if (("DisableNetwork" to "0") in confs) {
@@ -208,6 +210,9 @@ class TorManager(private val context: Context) {
                     runCatching { conn.getInfo("status/bootstrap-phase") }.getOrNull()?.let(::showProgress)
                 }
             }.onFailure { e ->
+                // Tor still has the old country or bridges, so it stops
+                // rather than going on with them.
+                runCatching { conn.setConf(confLines(listOf("DisableNetwork" to "1"))) }
                 main.post { state = State.Failed(e.message ?: "Tor didn't accept the settings.") }
             }
         }
@@ -216,7 +221,16 @@ class TorManager(private val context: Context) {
     /** Asks Tor for new circuits, so Tor tabs get a new address. */
     fun newIdentity() {
         val conn = control ?: return
-        worker.execute { runCatching { conn.signal("NEWNYM") } }
+        worker.execute { runCatching { conn.signal("NEWNYM") }.onSuccess { onRouteChange?.invoke() } }
+    }
+
+    companion object {
+        /**
+         * Settings as jtorctl takes them, "Key value", which it quotes itself.
+         * The space stays without a value too (jtorctl fails on a bare "Key"):
+         * that sends Key="", which clears a list such as ExitNodes.
+         */
+        internal fun confLines(confs: List<Pair<String, String>>) = confs.map { (key, value) -> "$key $value" }
     }
 }
 

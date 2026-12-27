@@ -167,6 +167,17 @@ data class DnsPreset(
     val needsId: Boolean,
 ) {
     companion object {
+        /**
+         * The service to use for a saved choice. Mullvad closed its public DNS
+         * in November 2026 and points people to Quad9; its ad blocking one
+         * becomes AdGuard's.
+         */
+        fun replacement(id: String) = when (id) {
+            "mullvad" -> "quad9"
+            "mullvad-adblock" -> "adguard"
+            else -> id
+        }
+
         fun parseList(json: String): List<DnsPreset> = runCatching {
             val array = JSONArray(json)
             (0 until array.length()).map { i ->
@@ -251,7 +262,7 @@ class CountryProfiles(context: Context, private val sealer: Sealer = KeystoreSea
         get() = DnsMode.entries.firstOrNull { it.key == dnsModeKey } ?: DnsMode.System
         set(value) { dnsModeKey = value.key }
     private var dnsModeKey by stringPref(K_DNS_MODE, DnsMode.System.key)
-    var dnsPresetId by stringPref(K_DNS_PRESET, "quad9")
+    var dnsPresetId by stringPref(K_DNS_PRESET, "quad9") { DnsPreset.replacement(it) }
     var dnsCustomUrl by stringPref(K_DNS_CUSTOM, "")
     var nextDnsId by stringPref(K_NEXTDNS, "")
 
@@ -302,6 +313,11 @@ class CountryProfiles(context: Context, private val sealer: Sealer = KeystoreSea
     fun add(new: List<CountryProfile>) {
         customProfiles.addAll(new)
         saveProfiles()
+    }
+
+    /** Adds the profile, or replaces the one with its id: a new server is saved by its Test button and again by Save. */
+    fun save(profile: CountryProfile) {
+        if (customProfiles.any { it.id == profile.id }) update(profile) else add(listOf(profile))
     }
 
     fun update(profile: CountryProfile) {
@@ -453,8 +469,8 @@ class CountryProfiles(context: Context, private val sealer: Sealer = KeystoreSea
         prefs.edit().putString(K_RULES, array.toString()).apply()
     }
 
-    private fun stringPref(key: String, default: String) = object : kotlin.properties.ReadWriteProperty<Any?, String> {
-        var state = mutableStateOf(prefs.getString(key, default) ?: default)
+    private fun stringPref(key: String, default: String, read: (String) -> String = { it }) = object : kotlin.properties.ReadWriteProperty<Any?, String> {
+        var state = mutableStateOf(read(prefs.getString(key, default) ?: default))
         override fun getValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>) = state.value
         override fun setValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>, value: String) {
             state.value = value

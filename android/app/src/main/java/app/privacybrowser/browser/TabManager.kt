@@ -98,6 +98,7 @@ class TabManager(
     }
 
     init {
+        network.engine.guardVideoPlayer { tabs.any { mayUseProxy(it) } || privateTabs.any { mayUseProxy(it) } }
         removeLeftoverPrivateProfiles()
         Thread { loadPhishingList() }.start()
         if (!restoreSession()) newDefaultTab()
@@ -767,7 +768,7 @@ class TabManager(
         val current = tab.webRtcGuard
         if (wanted && current == null) {
             tab.webRtcGuard = if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) runCatching {
-                WebViewCompat.addDocumentStartJavaScript(tab.webView, WEBRTC_GUARD, setOf("*"))
+                WebViewCompat.addDocumentStartJavaScript(tab.webView, WEBRTC_GUARD + HLS_GUARD, setOf("*"))
             }.getOrNull() else null
         } else if (!wanted && current != null) {
             current.remove()
@@ -1304,6 +1305,17 @@ class TabManager(
         val NEVER_EXTERNAL = setOf("file", "content", "javascript", "data")
         const val GROUP_PREFIX = "group-"
         const val HIDING_BRIDGE = "oneBrowserHiding"
+
+        /**
+         * Says no when a page asks if Android can play HLS streams, so sites
+         * with their own player use that, through the proxy. The stream itself
+         * is stopped by NetworkEngine.guardVideoPlayer.
+         */
+        const val HLS_GUARD = """
+(() => {
+  const media = HTMLMediaElement.prototype, ask = media.canPlayType;
+  media.canPlayType = function canPlayType(type) { return /mpegurl/i.test(type) ? '' : Reflect.apply(ask, this, arguments); };
+})();"""
 
         /** Hides WebRTC from pages, so it can't reveal the real address around the proxy. */
         const val WEBRTC_GUARD = """(() => {

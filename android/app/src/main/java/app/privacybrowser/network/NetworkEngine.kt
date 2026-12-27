@@ -66,6 +66,32 @@ class NetworkEngine {
         }
     }
 
+    /** Closes a profile's open connections, so pages make new ones. */
+    fun closeConnections(profileId: String) {
+        engine?.closeProfileConnections(profileId)
+    }
+
+    /**
+     * Keeps Android's own video player from going around the profiles. WebView
+     * hands it HLS streams (.m3u8), and it asks for them from this app with
+     * Java's proxy setting, not WebView's. It can't sign in to the engine as
+     * the right tab, so while [mayLeak] says yes the request is refused: the
+     * stream doesn't play, but the site never sees the real address. Refused
+     * with an exception, because after a proxy that doesn't answer Android
+     * tries without one. Nothing else in the app uses Java's setting.
+     */
+    fun guardVideoPlayer(mayLeak: () -> Boolean) {
+        val system = java.net.ProxySelector.getDefault()
+        java.net.ProxySelector.setDefault(object : java.net.ProxySelector() {
+            override fun select(uri: java.net.URI): List<java.net.Proxy> {
+                if (state is State.Failed || mayLeak()) throw SecurityException("This would go around the country profile.")
+                return system?.select(uri) ?: listOf(java.net.Proxy.NO_PROXY)
+            }
+
+            override fun connectFailed(uri: java.net.URI?, address: java.net.SocketAddress?, e: java.io.IOException?) = Unit
+        })
+    }
+
     /**
      * Stops all pages until the next [apply] that works. The engine would
      * otherwise go on with its old settings, which could be Direct while the
