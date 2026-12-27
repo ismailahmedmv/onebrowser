@@ -292,6 +292,10 @@ func (b *lab) control(w http.ResponseWriter, r *http.Request) {
 	case "/events":
 		n, _ := strconv.Atoi(r.URL.Query().Get("after"))
 		json.NewEncoder(w).Encode(b.since(n))
+	case "/say":
+		// For tests that can't write to the script's output themselves.
+		fmt.Printf("SAY %s\n", r.URL.Query().Get("line"))
+		io.WriteString(w, `"ok"`)
 	case "/stop", "/start":
 		x := b.exit(r.URL.Query().Get("exit"))
 		if x == nil {

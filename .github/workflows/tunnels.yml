@@ -8,8 +8,11 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: Android tests to run, such as t06_leaks (empty for all)
+        description: Tests to run, such as t06_leaks on Android or test06Leaks on iPhone (empty for all)
         default: ""
+      app:
+        description: all, android or iphone
+        default: all
   push:
     branches: [tunnel-tests]
 
@@ -17,12 +20,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: tunnels-${{ github.ref }}
-  cancel-in-progress: true
+  group: tunnels-${{ github.sha }}
 
 jobs:
   android:
     name: Android
+    if: ${{ contains(github.event.head_commit.message, '[android') || inputs.app == 'all' || inputs.app == 'android' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -43,7 +46,36 @@ jobs:
       - name: Tunnel tests on an emulator
         env:
           ONLY: ${{ inputs.only }}
+          MESSAGE: ${{ github.event.head_commit.message }}
         run: |
+          ONLY="$ONLY $(sed -n 's/.*\[android \([^]]*\)\].*/\1/p' <<< "$MESSAGE")"
           sudo chmod 666 /dev/kvm
           read -ra tests <<< "$ONLY"
           tools/tunnels/android.sh ${tests[@]+"${tests[@]}"}
+
+  iphone:
+    name: iPhone
+    if: ${{ contains(github.event.head_commit.message, '[iphone') || inputs.app == 'all' || inputs.app == 'iphone' }}
+    # Needs Xcode 27; see ios.yml.
+    runs-on: xcode-27
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: netcore/go.mod
+          cache-dependency-path: netcore/go.sum
+      - name: Network engine for iPhone
+        run: |
+          tools/build_netcore.sh ios
+          command -v xcodegen >/dev/null || brew install xcodegen
+      - name: Tor country files and built-in bridges
+        run: tools/fetch_tor_assets.sh --missing
+      - name: Tunnel tests on a simulator
+        env:
+          ONLY: ${{ inputs.only }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          ONLY="$ONLY $(sed -n 's/.*\[iphone \([^]]*\)\].*/\1/p' <<< "$MESSAGE")"
+          read -ra tests <<< "$ONLY"
+          tools/tunnels/ios.sh ${tests[@]+"${tests[@]}"}

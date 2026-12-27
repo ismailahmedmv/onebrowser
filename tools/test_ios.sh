@@ -35,6 +35,9 @@ version, name, udid = [f for f in found if f[0] == newest][-1]
 print(f"{name}, iOS {version[0]}.{version[1]}", file=sys.stderr)
 print(udid)' "$WANT")
 
+# tools/tunnels/ios.sh gets the simulator ready first.
+[[ -z ${PREPARE_SIMULATOR:-} ]] || "$PREPARE_SIMULATOR" "$SIMULATOR"
+
 DERIVED=$(mktemp -d /tmp/onebrowser-ios.XXXXXX)
 trap 'rm -rf "$DERIVED"' EXIT
 RESULT=0
