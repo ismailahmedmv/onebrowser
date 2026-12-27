@@ -1,0 +1,64 @@
+name: Release for testers
+
+# One button for a new version: Actions tab > Release for testers > Run workflow,
+# and type the version. It does the whole of tools/release/release.py, which says
+# what that is: version, checks, builds and tests of every app, TestFlight and
+# Google Play's internal testing. It can't release to the public.
+#
+# It has no store keys. It starts the workflows that do, and those still check for
+# themselves that they run on main and that the tests passed.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: New version, such as 0.3.0
+        required: true
+      play:
+        description: Send it to Google Play's testers too
+        type: boolean
+        default: true
+      dry_run:
+        description: Only say what would happen
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    permissions:
+      # To commit the version and tag it.
+      contents: write
+      # To start the other workflows, and continue one that got no Mac.
+      actions: write
+    steps:
+      - name: Only from main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Releases are made from main only."
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          # Every tag, and what changed since.
+          fetch-depth: 0
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          PLAY: ${{ inputs.play }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          options=(--here)
+          [[ $PLAY == true ]] || options+=(--no-play)
+          [[ $DRY_RUN != true ]] || options+=(--dry-run)
+          python3 tools/release/release.py "${options[@]}" -- "$VERSION"

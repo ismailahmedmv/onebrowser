@@ -42,7 +42,45 @@ the tests pass (below):
 - **TestFlight**
 - **Google Play testing**
 
+**Release for testers** starts all of them in the right order. It is the one to use
+for a new version.
+
 In onebrowser-lists, **Rebuild lists** runs by itself every Monday.
+
+## A new version for testers
+
+Actions tab > **Release for testers** > Run workflow, type the version, such as
+`0.3.0`, and press the button. Or, on a computer with `gh` signed in:
+
+    python3 tools/release/release.py 0.3.0
+
+That is all. No step waits for a person:
+
+1. It writes the version into every app and commits that to `main`.
+2. It runs **Checks**. If one fails, nothing is built.
+3. It builds and tests every app, side by side. The iPhone and iPad app goes to
+   TestFlight and the Android app to Google Play's internal testing, each as soon as
+   its own tests pass. The Windows app stays in its run as a package, because the
+   Microsoft Store has no testers' track that works before the first release.
+4. When everything passed, it puts the tag `v0.3.0` on the commit.
+
+The run's page then has a report: what passed, what to know, and what changed since
+the last version. The whole thing takes an hour or two. It is free, and it can't
+release to the public.
+
+- **Something failed, or it took too long:** fix it on `main` if need be, and start
+  the same version again. It repeats only what failed, or everything if `main` has
+  changed. If GitHub had no free Mac, it tries again by itself.
+- **To see what it would do:** tick "Only say what would happen", or add `--dry-run`.
+- **Without Google Play:** take the tick away, or add `--no-play`. The first upload
+  to Google Play is never part of a release: start **Google Play testing** by hand
+  for that one (below).
+- **Windows numbers:** the Store takes no version that starts with 0, so its package
+  is one higher in the first part: 0.3.0 is 1.3.0.0 there, and 1.0.0 is 2.0.0.0. The
+  app itself says 0.3.0.
+- **To add a step,** such as a security review or a full test: make it a workflow
+  that fails when something is wrong, and add one line to `BEFORE` in
+  `tools/release/release.py`. Take its name out of `NOT_YET` there.
 
 ## TestFlight
 
@@ -193,10 +231,8 @@ same small job:
    Studio. Run `brew upgrade go node xcodegen gitleaks swiftlint detekt`.
 2. **Raise the Android target.** In `android/app/build.gradle.kts`, set
    `targetSdk` and `compileSdk` to the level Play asks for (Play Console shows
-   it under Policy status). Raise `versionCode` by one and `versionName`.
-3. **Raise the iOS build number.** In `ios/project.yml`, raise
-   `CURRENT_PROJECT_VERSION` and `MARKETING_VERSION`.
-4. **Refresh the pinned pieces** (optional, but keeps security fixes coming):
+   it under Policy status).
+3. **Refresh the pinned pieces** (optional, but keeps security fixes coming):
    - Go engine: `cd netcore && go get -u ./... && go mod tidy`, and set the
      newest `GOMOBILE` version in `tools/build_netcore.sh`
      (`go list -m golang.org/x/mobile@latest`).
@@ -215,11 +251,11 @@ same small job:
      `legal/sources/extra.json`; their versions are read from the project
      files. The tool stops if a library brings GPL code
      into an app.
-5. **Test:** `tools/build.sh test`. Then open canyoublockit.com, a country
+4. **Test:** `tools/build.sh test`. Then open canyoublockit.com, a country
    profile and a Tor tab in the simulators, and the "What sites see" check.
-6. **Build and upload:** `tools/build.sh ios` (TestFlight and the App Store) and
-   `ONEBROWSER_KS_PASS=... tools/build.sh android` (upload the `.aab` in Play
-   Console). Submit both for review.
+5. **Release:** a new version for testers, as above. When it is good, the store
+   release: `tools/build.sh ios` for the App Store, and in Play Console Testing >
+   Internal testing > Promote release.
 
 ## Crash reports
 
@@ -247,8 +283,8 @@ their own, free, from people who share diagnostics:
 ## Every major release
 
 A major release is a new feature version (0.3, 0.4, 1.0 …), not a quick fix.
-It goes through every step below before TestFlight and the Play testing
-tracks, and again before the store release. No phased release: when it's
+Testers get it with the button above. Before the store release it goes through
+every step below. No phased release: when it's
 ready, it goes to everyone.
 
 1. **Run the release check on the Mac:** `tools/release/check.sh`, with the
@@ -264,8 +300,7 @@ ready, it goes to everyone.
      Android start page, menu, Settings and a private tab,
    - the store report (step 3), if the keys are set up.
    Fix every FAIL. The full log is in `build/release/`.
-2. **Upload test builds:** `tools/build.sh ios` (TestFlight) and the Android
-   bundle to the internal testing track. Google's **pre-launch report** then
+2. **Send it to testers:** the button above. Google's **pre-launch report** then
    runs the app on real phones by itself (free). After about an hour, open
    Play Console > Test and release > Testing > Pre-launch report and check
    crashes, ANRs, accessibility and security warnings for that version.
