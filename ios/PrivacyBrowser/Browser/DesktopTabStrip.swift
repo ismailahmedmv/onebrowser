@@ -195,7 +195,7 @@ private struct DesktopTab: View {
                 HStack(spacing: 8) {
                     // A narrow tab keeps its close button, so the icon goes.
                     if width >= 90 || !selected { icon }
-                    if selected || width >= 56 {
+                    if selected || width >= 72 {
                         Text(tab.displayTitle)
                             .font(.system(size: 12))
                             .lineLimit(1)
@@ -210,7 +210,7 @@ private struct DesktopTab: View {
             .buttonStyle(.plain)
             .accessibilityLabel(tab.displayTitle)
             .accessibilityAddTraits(selected ? .isSelected : [])
-            if selected || width >= 90 || (hovering && width >= 56) {
+            if selected || width >= 90 || (hovering && width >= 72) {
                 Button { store.close(tab) } label: { Image(systemName: "xmark") }
                     .buttonStyle(DesktopButtonStyle(size: 18))
                     .accessibilityLabel("Close \(tab.displayTitle)")
