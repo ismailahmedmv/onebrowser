@@ -18,7 +18,7 @@ android {
         // Google Play takes each number once, and only higher ones. GitHub's builds for
         // Play set their own, from 101 (.github/workflows/android.yml).
         versionCode = System.getenv("ONEBROWSER_VERSION_CODE")?.toInt() ?: 2
-        versionName = "0.2.0"
+        versionName = "0.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // What onecore.aar has (tools/build_netcore.sh). Without this, a 32-bit Intel
         // phone would get an app whose network engine is missing.

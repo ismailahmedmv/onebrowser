@@ -52,7 +52,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: app.onebrowser
         DEVELOPMENT_TEAM: 28N8SZTF84
         CODE_SIGN_STYLE: Automatic
-        MARKETING_VERSION: "0.2.0"
+        MARKETING_VERSION: "0.3.0"
         CURRENT_PROJECT_VERSION: "3"
         # Xcode adds the INFOPLIST_KEY_ values below to this file, which holds
         # what has no such setting: web pages may use http ("Continue to Site"
