@@ -251,7 +251,8 @@ def publish(bundle: Path, code: int, version: str, token: str):
         def release(status: str, *options: str):
             http("PUT", f"{GOOGLE}{here}/tracks/{track}", token, {"track": track, "releases": [
                 {"name": f"{version} ({code})", "status": status, "versionCodes": [str(code)]}]})
-            # Never pull back something Google is reviewing.
+            # Never pull back something Google is reviewing. Changes that are ready in Play
+            # Console go to review with this, whatever is asked here (MAINTENANCE.md).
             query = "&".join(("changesInReviewBehavior=ERROR_IF_IN_REVIEW", *options))
             http("POST", f"{GOOGLE}{here}:commit?{query}", token)
 

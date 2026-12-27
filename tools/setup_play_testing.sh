@@ -2,7 +2,8 @@
 # Lets One Browser's "Google Play testing" workflow, and nothing else, act as a
 # Google service account, without a key file. Run it once in Google Cloud Shell
 # (shell.cloud.google.com, free), signed in as an owner of the project that the
-# service account is in. Running it again repairs the settings.
+# service account is in. It makes the account if there is none with that name.
+# Running it again repairs the settings.
 #
 #   tools/setup_play_testing.sh NAME@PROJECT.iam.gserviceaccount.com
 #
@@ -10,8 +11,9 @@
 # passwords: they are kept as secrets only so that public logs don't show them.
 set -euo pipefail
 ACCOUNT=${1:-}
-[[ $ACCOUNT =~ ^[a-z0-9-]+@([a-z0-9-]+)\.iam\.gserviceaccount\.com$ ]] || { sed -n '2,10p' "$0"; exit 1; }
-PROJECT=${BASH_REMATCH[1]}
+[[ $ACCOUNT =~ ^([a-z0-9-]+)@([a-z0-9-]+)\.iam\.gserviceaccount\.com$ ]] || { sed -n '2,11p' "$0"; exit 1; }
+NAME=${BASH_REMATCH[1]}
+PROJECT=${BASH_REMATCH[2]}
 # This repo's number (gh api repos/ismailahmedmv/onebrowser --jq .id). Unlike its
 # name, nobody else can ever get it.
 REPO=1512924257
@@ -24,7 +26,12 @@ echo "Turning on the Google services it needs (free)…"
 g services enable androidpublisher.googleapis.com iam.googleapis.com iamcredentials.googleapis.com \
   sts.googleapis.com cloudresourcemanager.googleapis.com
 NUMBER=$(g projects describe "$PROJECT" --format='value(projectNumber)')
-g iam service-accounts describe "$ACCOUNT" --format='value(email)' > /dev/null
+g iam service-accounts describe "$ACCOUNT" > /dev/null 2>&1 ||
+  g iam service-accounts create "$NAME" --display-name="One Browser: uploads to Google Play testing"
+if [[ -n $(g iam service-accounts keys list --iam-account="$ACCOUNT" --managed-by=user --format='value(name)') ]]; then
+  echo "Careful: $ACCOUNT also has a key file. Whoever has that file can upload too."
+  echo "If nothing else needs it, delete the key in Google Cloud > Service accounts > Keys."
+fi
 
 echo "Letting in one GitHub job…"
 g iam workload-identity-pools describe $POOL --location=global > /dev/null 2>&1 ||

@@ -99,24 +99,32 @@ on that list only. Nobody has to approve it. It is free.
 It never touches another track. To release a build that was tested, promote it in
 Play Console > Testing > Internal testing > Promote release.
 
+**Look in Play Console > Publishing overview before you start a run.** With every
+upload, Google also sends the other changes that are ready there for review, such
+as a new store listing. No setting in the upload prevents that. Turn on **Managed
+publishing** on that page, so that nothing goes live after a review until you say
+so. Internal testing isn't held back by it.
+
 Setting up, once. The order matters, because the key must never be in an
 environment that every branch can use:
 
 1. In this repo: Settings > Environments > New environment, called `play-testing`.
    Under **Deployment branches and tags**, choose "Selected branches and tags" and
    add the branch `main`.
-2. In Play Console: Users and permissions > Invite new users, with the e-mail
-   address of a Google Cloud service account, and for One Browser only "View app
-   information" and "Release apps to testing tracks". It can then never release to
-   everyone.
-3. Open [Google Cloud Shell](https://shell.cloud.google.com), signed in as an owner
-   of the project the service account is in, and run this with its address:
+2. Open [Google Cloud Shell](https://shell.cloud.google.com), signed in as an owner
+   of a Google Cloud project (a free one will do), and run this with the project's
+   ID in place of PROJECT:
 
        git clone --depth 1 https://github.com/ismailahmedmv/onebrowser
-       onebrowser/tools/setup_play_testing.sh NAME@PROJECT.iam.gserviceaccount.com
+       onebrowser/tools/setup_play_testing.sh play-testing-uploads@PROJECT.iam.gserviceaccount.com
 
-   It prints two values. Add them in the environment, under **Environment
-   secrets**, as `PLAY_WORKLOAD_PROVIDER` and `PLAY_SERVICE_ACCOUNT`.
+   It makes that service account if it isn't there yet, and prints two values. Add
+   them in the environment, under **Environment secrets**, as
+   `PLAY_WORKLOAD_PROVIDER` and `PLAY_SERVICE_ACCOUNT`.
+3. In Play Console: Users and permissions > Invite new users, with that service
+   account's address, and for One Browser only "View app information" and "Release
+   apps to testing tracks". It can then never release to everyone. Don't use the
+   account of the store report below: that one has a key file.
 4. On the Mac that has the upload key, copy the key, add it there as
    `ANDROID_KEYSTORE_BASE64`, then do the same with its password as
    `ANDROID_KEYSTORE_PASSWORD`:
@@ -131,7 +139,7 @@ write access. To approve each upload yourself, turn on **Required reviewers** in
 the environment and add yourself.
 
 Google needs no key file here. It lets in this one job, because GitHub vouches for
-it, so there is nothing to renew and nothing that could leak.
+it, so there is no Google key that could expire or leak.
 
 The upload key only proves to Google who uploads. Phones see another key, which
 Google keeps (Play App Signing). If the upload key ever gets out, ask for a new one
