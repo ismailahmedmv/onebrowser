@@ -36,8 +36,11 @@ workflow):
 They sign nothing with the store keys and upload nothing to a store. What they
 print and the builds they keep can be read by anyone.
 
-- **TestFlight:** the only one that signs and uploads, and only from `main` after
-  the tests pass (below).
+Only these two sign and upload, both to testers only, and only from `main` after
+the tests pass (below):
+
+- **TestFlight**
+- **Google Play testing**
 
 In onebrowser-lists, **Rebuild lists** runs by itself every Monday.
 
@@ -85,6 +88,62 @@ above the number that TestFlight shows.
 
 If TestFlight says "Missing Compliance", open the build there and answer Apple's
 questions about encryption.
+
+## Google Play testing
+
+**Google Play testing** (Actions tab > Google Play testing > Run workflow) builds
+the Android app from `main` and runs its tests. If they all pass, one last job
+signs the app and puts it on Google Play's internal testing track, for the testers
+on that list only. Nobody has to approve it. It is free.
+
+It never touches another track. To release a build that was tested, promote it in
+Play Console > Testing > Internal testing > Promote release.
+
+Setting up, once. The order matters, because the key must never be in an
+environment that every branch can use:
+
+1. In this repo: Settings > Environments > New environment, called `play-testing`.
+   Under **Deployment branches and tags**, choose "Selected branches and tags" and
+   add the branch `main`.
+2. In Play Console: Users and permissions > Invite new users, with the e-mail
+   address of a Google Cloud service account, and for One Browser only "View app
+   information" and "Release apps to testing tracks". It can then never release to
+   everyone.
+3. Open [Google Cloud Shell](https://shell.cloud.google.com), signed in as an owner
+   of the project the service account is in, and run this with its address:
+
+       git clone --depth 1 https://github.com/ismailahmedmv/onebrowser
+       onebrowser/tools/setup_play_testing.sh NAME@PROJECT.iam.gserviceaccount.com
+
+   It prints two values. Add them in the environment, under **Environment
+   secrets**, as `PLAY_WORKLOAD_PROVIDER` and `PLAY_SERVICE_ACCOUNT`.
+4. On the Mac that has the upload key, copy the key, add it there as
+   `ANDROID_KEYSTORE_BASE64`, then do the same with its password as
+   `ANDROID_KEYSTORE_PASSWORD`:
+
+       base64 -i ~/.android-keys/onebrowser-upload.jks | pbcopy
+       pbcopy < ~/.android-keys/onebrowser-upload.pass
+
+Add them there, not under "Secrets and variables", where every workflow could read
+them. The run checks first that only `main` can use the environment, and stops if
+not. Anyone who can push to `main` can use the key, so be careful whom you give
+write access. To approve each upload yourself, turn on **Required reviewers** in
+the environment and add yourself.
+
+Google needs no key file here. It lets in this one job, because GitHub vouches for
+it, so there is nothing to renew and nothing that could leak.
+
+The upload key only proves to Google who uploads. Phones see another key, which
+Google keeps (Play App Signing). If the upload key ever gets out, ask for a new one
+in Play Console > Test and release > App integrity > Play app signing > Request
+upload key reset.
+
+GitHub's builds are numbered from 101. Google Play takes only higher numbers than
+it has had, so if you upload from a Mac after that, raise `versionCode` in
+`android/app/build.gradle.kts` above the number Play Console shows.
+
+While Google Play still counts One Browser as a draft app, uploads arrive as drafts.
+The run says so. Finish each one in Play Console > Testing > Internal testing.
 
 ## Signed lists
 
