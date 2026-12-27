@@ -323,10 +323,12 @@ final class TabStoreTests: XCTestCase {
     }
 
     func testTabsShrinkTogetherButNotTooFar() {
-        XCTAssertEqual(Desktop.tabWidth(count: 1, in: 1000), 240)
-        XCTAssertEqual(Desktop.tabWidth(count: 10, in: 1000), 100)
-        XCTAssertEqual(Desktop.tabWidth(count: 50, in: 1000), 64)
-        XCTAssertEqual(Desktop.tabWidth(count: 0, in: 0), 64)
+        XCTAssertEqual(Desktop.tabWidths(count: 1, in: 1000).selected, 240)
+        XCTAssertEqual(Desktop.tabWidths(count: 10, in: 1000).other, 100)
+        XCTAssertEqual(Desktop.tabWidths(count: 20, in: 1000).selected, 64, "the selected one keeps its title")
+        XCTAssertEqual(Desktop.tabWidths(count: 20, in: 1000).other, 49)
+        XCTAssertEqual(Desktop.tabWidths(count: 90, in: 1000).other, 28)
+        XCTAssertEqual(Desktop.tabWidths(count: 0, in: 0).selected, 64)
     }
 
     func testPrivateTabsAreKeptApart() {

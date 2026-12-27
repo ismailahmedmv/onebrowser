@@ -14,16 +14,19 @@ enum Desktop {
     static let strip = dynamic(light: 0xDDE3EA, dark: 0x1D1F21)
     static let toolbar = dynamic(light: 0xFFFFFF, dark: 0x35373A)
     static let field = dynamic(light: 0xEEF1F5, dark: 0x232528)
+    static let line = dynamic(light: 0xDADCE0, dark: 0x4A4C50)
     static let hover = Color(uiColor: .label).opacity(0.09)
 
     private static func dynamic(light: UInt32, dark: UInt32) -> Color {
         Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: dark) : UIColor(rgb: light) })
     }
 
-    /// How wide each tab is when `count` of them share `width`: they shrink
-    /// together, and once they're at their smallest the row scrolls.
-    static func tabWidth(count: Int, in width: CGFloat) -> CGFloat {
-        min(max(width / CGFloat(max(count, 1)), 64), 240).rounded(.down)
+    /// How wide the tabs are when `count` of them share `width`. They shrink
+    /// together, down to their icon. The selected one keeps room for its title.
+    static func tabWidths(count: Int, in width: CGFloat) -> (selected: CGFloat, other: CGFloat) {
+        let even = (width / CGFloat(max(count, 1))).rounded(.down)
+        if even >= 64 { return (min(even, 240), min(even, 240)) }
+        return (64, max(((width - 64) / CGFloat(max(count - 1, 1))).rounded(.down), 28))
     }
 }
 
@@ -78,22 +81,23 @@ struct DesktopTabStrip: View {
                 + (showsLock ? Self.lockWidth : 0)
             let room = max(area.size.width - leading - Self.buttons, 0)
             let count = store.stripTabs.count
-            let width = Desktop.tabWidth(count: count, in: room - names)
-            let needed = CGFloat(count) * width + names
+            let width = Desktop.tabWidths(count: count, in: room - names)
+            let needed = CGFloat(max(count - 1, 0)) * width.other + width.selected + names
+            // With more tabs than fit, the row moves so that the selected one shows.
+            let position = CGFloat(store.stripTabs.firstIndex { $0.id == store.selectedID } ?? 0)
+            let hidden = min(max(position * width.other + names + width.selected - room, 0), max(needed - room, 0))
 
             HStack(alignment: .bottom, spacing: 0) {
                 Color.clear.frame(width: leading).allowsHitTesting(false)
                 if needed <= room {
                     row(groups, width: width)
                 } else {
-                    ScrollViewReader { scroll in
-                        ScrollView(.horizontal) { row(groups, width: width) }
-                            .scrollIndicators(.hidden)
-                            .onChange(of: store.selectedID, initial: true) { _, id in
-                                if let id { scroll.scrollTo(id) }
-                            }
-                    }
-                    .frame(width: room)
+                    row(groups, width: width)
+                        .fixedSize()
+                        .offset(x: -hidden)
+                        .frame(width: room, alignment: .leading)
+                        .clipped()
+                        .contentShape(Rectangle())
                 }
                 newTabButton
                     .padding(.leading, 6)
@@ -123,7 +127,7 @@ struct DesktopTabStrip: View {
         return min(text.width.rounded(.up), 120) + 26
     }
 
-    private func row(_ groups: [TabGroup], width: CGFloat) -> some View {
+    private func row(_ groups: [TabGroup], width: (selected: CGFloat, other: CGFloat)) -> some View {
         HStack(alignment: .bottom, spacing: 0) {
             tabs(store.ungroupedTabs, width: width)
             ForEach(groups) { group in
@@ -153,10 +157,9 @@ struct DesktopTabStrip: View {
         }
     }
 
-    private func tabs(_ tabs: [BrowserTab], width: CGFloat, colour: Color? = nil) -> some View {
+    private func tabs(_ tabs: [BrowserTab], width: (selected: CGFloat, other: CGFloat), colour: Color? = nil) -> some View {
         ForEach(tabs) { tab in
-            DesktopTab(tab: tab, width: width, groupColour: colour)
-                .id(tab.id)
+            DesktopTab(tab: tab, width: tab.id == store.selectedID ? width.selected : width.other, groupColour: colour)
         }
     }
 
@@ -192,20 +195,22 @@ private struct DesktopTab: View {
                 HStack(spacing: 8) {
                     // A narrow tab keeps its close button, so the icon goes.
                     if width >= 90 || !selected { icon }
-                    Text(tab.displayTitle)
-                        .font(.system(size: 12))
-                        .lineLimit(1)
-                        .foregroundStyle(Color(uiColor: .label).opacity(selected ? 1 : 0.75))
+                    if selected || width >= 56 {
+                        Text(tab.displayTitle)
+                            .font(.system(size: 12))
+                            .lineLimit(1)
+                            .foregroundStyle(Color(uiColor: .label).opacity(selected ? 1 : 0.75))
+                    }
                     Spacer(minLength: 0)
                 }
-                .padding(.leading, 12)
+                .padding(.leading, min(12, (width - 16) / 2))
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(tab.displayTitle)
             .accessibilityAddTraits(selected ? .isSelected : [])
-            if selected || hovering || width >= 90 {
+            if selected || width >= 90 || (hovering && width >= 56) {
                 Button { store.close(tab) } label: { Image(systemName: "xmark") }
                     .buttonStyle(DesktopButtonStyle(size: 18))
                     .accessibilityLabel("Close \(tab.displayTitle)")

@@ -20,7 +20,7 @@ struct DesktopLayout: View {
                     if tab.url == nil, !tab.isPrivate, !store.library.bookmarks.isEmpty {
                         DesktopBookmarksBar(bookmarks: store.library.bookmarks) { tab.load($0) }
                     }
-                    Color(uiColor: .separator).frame(height: 1)
+                    Desktop.line.frame(height: 1)
                 }
                 // Private tabs get a dark window, so they're easy to tell apart.
                 .transformEnvironment(\.colorScheme) { if tab.isPrivate { $0 = .dark } }
@@ -207,7 +207,7 @@ private struct DesktopBookmarksBar: View {
             }
             .padding(.horizontal, 8)
         }
-        .scrollIndicators(.hidden)
+        .scrollIndicators(.never)
         .frame(height: 32)
         .background(Desktop.toolbar)
     }

@@ -64,6 +64,7 @@ final class DesktopLayoutTests: XCTestCase {
         keepPicture("many-tabs")
         app.typeKey("t", modifierFlags: [.command, .option])
         XCTAssertTrue(app.buttons["Close Private Tab"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Close Private Tab"].isHittable, "The selected tab isn't in view")
         keepPicture("private")
         app.buttons["More"].firstMatch.click()
         XCTAssertTrue(app.menuItems["Settings"].firstMatch.waitForExistence(timeout: 5), "The More menu didn't open")
@@ -79,6 +80,13 @@ final class DesktopLayoutTests: XCTestCase {
                      "Bookmarks, History and Downloads", "Show Reader View", "Zoom In", "Back", "Show Next Tab"] {
             XCTAssertTrue(app.menuBars.menuItems[name].firstMatch.exists, "\(name) isn't in the menu bar")
         }
+        open("example.com")
+        app.typeKey("l", modifierFlags: .command)
+        app.typeKey("f", modifierFlags: .command)
+        sleep(2)
+        keepPicture("find")
+        XCTAssertTrue(app.buttons["Done"].firstMatch.exists, "Command-F didn't open the find bar")
+        app.typeKey("t", modifierFlags: .command)
         app.typeKey("t", modifierFlags: .command)
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == 'Close Start Page'")).count, 2)
         app.typeKey("w", modifierFlags: .command)
