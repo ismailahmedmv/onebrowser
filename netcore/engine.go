@@ -33,8 +33,9 @@ type engine struct {
 
 	listenMu sync.Mutex
 	listener net.Listener
-	conns    sync.Map // net.Conn -> struct{}
-	routed   sync.Map // *routedConn -> struct{}
+	conns    sync.Map     // net.Conn -> struct{}
+	routed   sync.Map     // *routedConn -> struct{}
+	moves    atomic.Int64 // times closeRoute was called
 	wg       sync.WaitGroup
 	closed   atomic.Bool
 	ctx      context.Context // ends when the engine closes
@@ -149,6 +150,24 @@ func (r *routedConn) closeIfMoved(e *engine) bool {
 	return true
 }
 
+// closeRoute closes the open connections that go out through profile id, so
+// that a web view makes new ones.
+func (e *engine) closeRoute(id string) {
+	e.mu.RLock()
+	key, ok := e.routeKeys[id]
+	e.mu.RUnlock()
+	if !ok {
+		return
+	}
+	e.moves.Add(1) // for plain http, which isn't in routed
+	e.routed.Range(func(k, _ any) bool {
+		if r := k.(*routedConn); r.key == key {
+			r.close()
+		}
+		return true
+	})
+}
+
 // currentRoute names the route host takes now for a sign-in name.
 func (e *engine) currentRoute(user, host string) string {
 	e.mu.RLock()
@@ -163,6 +182,18 @@ func (e *engine) currentRoute(user, host string) string {
 		return KindDirect
 	}
 	return e.routeKeys[target]
+}
+
+// patience is how long a connection from user to host may take to open.
+func (e *engine) patience(user, host string) time.Duration {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	if p := e.profiles[e.resolveLocked(user)]; p != nil {
+		if t := e.profiles[pickRoute(e.cfg, p, host)]; t != nil && t.Kind == KindTor {
+			return torDialTimeout
+		}
+	}
+	return dialTimeout
 }
 
 // outbound returns the profile's outbound, making it on first use.
@@ -319,7 +350,7 @@ func (e *engine) dial(ctx context.Context, id, addr string) (net.Conn, error) {
 	}
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, dialTimeout)
+		ctx, cancel = context.WithTimeout(ctx, e.patience(id, host))
 		defer cancel()
 	}
 	ctx, cancel := context.WithCancel(ctx)

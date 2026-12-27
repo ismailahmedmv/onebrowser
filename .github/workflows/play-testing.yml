@@ -1,0 +1,77 @@
+name: Google Play testing
+
+# Builds the Android app from main, runs its tests, and puts it on Google Play's
+# internal testing track: for the testers on that list, never for everyone. To
+# start it: Actions tab > Google Play testing > Run workflow. The upload starts by
+# itself when the tests have passed. Setting up: MAINTENANCE.md, "Google Play
+# testing".
+#
+# The upload key is in the environment "play-testing". Only the last job can read
+# it, only after the tests, and only on main: not a pull request, a fork, or the
+# job that runs other people's code. There is no Google key at all: Google lets in
+# that one job because GitHub vouches for it.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: play-testing
+  cancel-in-progress: false
+
+jobs:
+  # If the environment didn't exist, GitHub would make one without protection.
+  guard:
+    name: Is the key protected?
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ENVIRONMENT: repos/${{ github.repository }}/environments/play-testing
+    steps:
+      - run: |
+          stop() { echo "::error::$1 See MAINTENANCE.md, \"Google Play testing\"."; exit 1; }
+          [[ $GITHUB_REF == refs/heads/main ]] || stop "Builds for Google Play are made from main only."
+          gh api "$ENVIRONMENT" > environment.json || stop "There is no environment called play-testing."
+          jq -e '.deployment_branch_policy.custom_branch_policies == true' environment.json > /dev/null ||
+            stop "The environment play-testing isn't limited to main."
+          [[ $(gh api "$ENVIRONMENT/deployment-branch-policies" --jq '[.branch_policies[].name] | join(" ")') == main ]] ||
+            stop "The environment play-testing isn't limited to main."
+
+  tests:
+    name: Build and test
+    needs: guard
+    permissions:
+      contents: read
+    uses: ./.github/workflows/android.yml
+    with:
+      bundle: true
+
+  upload:
+    name: Sign and upload
+    needs: tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: play-testing
+    permissions:
+      contents: read
+      actions: read
+      # To prove to Google which job this is.
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Get the app that was tested
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$GITHUB_RUN_ID" --name release-bundle --dir "$RUNNER_TEMP/tested"
+      - name: Sign and send to Google Play's internal testing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          PLAY_WORKLOAD_PROVIDER: ${{ secrets.PLAY_WORKLOAD_PROVIDER }}
+          PLAY_SERVICE_ACCOUNT: ${{ secrets.PLAY_SERVICE_ACCOUNT }}
+        run: tools/upload_play_testing.py "$RUNNER_TEMP/tested/app-release.aab"

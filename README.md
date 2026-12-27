@@ -26,7 +26,7 @@ The Windows app has all of this, except that downloads use the page engine's own
 
 ## Building
 
-`tools/build.sh test` runs the engine, page script, licence and unit tests. `tools/build.sh ios`, `android` and `mac` make the builds; `tools/build_windows.ps1` makes the Windows one, on Windows. `tools/release/check.sh` is the full check before a release. See [MAINTENANCE.md](MAINTENANCE.md) for what needs doing each year.
+`tools/build.sh test` runs the engine, page script, licence and unit tests. `tools/build.sh ios`, `android` and `mac` make the builds; `tools/build_windows.ps1` makes the Windows one, on Windows. `tools/release/release.py` sends a new version of every app to testers. `tools/release/check.sh` is the full check before a store release. See [MAINTENANCE.md](MAINTENANCE.md) for what needs doing each year.
 
 ## Rules for this project
 

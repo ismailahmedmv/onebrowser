@@ -157,6 +157,11 @@ final class InfoPlistTests: XCTestCase {
         XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CFBundleDocumentTypes") != nil, Platform.isMac)
     }
 
+    /// Otherwise testers get a build only after someone answers Apple by hand.
+    func testAnswersApplesEncryptionQuestion() {
+        XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "ITSAppUsesNonExemptEncryption") as? Bool, false)
+    }
+
     func testHasBothParts() throws {
         let transport = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "NSAppTransportSecurity") as? [String: Any])
         XCTAssertEqual(transport["NSAllowsArbitraryLoadsInWebContent"] as? Bool, true, "Continue to Site needs it")

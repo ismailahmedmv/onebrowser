@@ -32,14 +32,59 @@ workflow):
 - **Windows build:** the app and its tests, and starts the zip and the Store package.
 - **Checks:** the network engine, its libraries' known security problems, the
   licence list and the page scripts.
+- **Tunnel tests:** country profiles, Tor, private DNS and leaks in the real apps,
+  against test servers that run in the same job. Run it after a change to the
+  network engine, the profiles or Tor. It uses the real Tor network a little, so
+  a slow day there can fail it.
 
 They sign nothing with the store keys and upload nothing to a store. What they
 print and the builds they keep can be read by anyone.
 
-- **TestFlight:** the only one that signs and uploads, and only from `main` after
-  the tests pass (below).
+Only these two sign and upload, both to testers only, and only from `main` after
+the tests pass (below):
+
+- **TestFlight**
+- **Google Play testing**
+
+**Release for testers** starts all of them in the right order. It is the one to use
+for a new version.
 
 In onebrowser-lists, **Rebuild lists** runs by itself every Monday.
+
+## A new version for testers
+
+Actions tab > **Release for testers** > Run workflow, type the version, such as
+`0.3.0`, and press the button. Or, on a computer with `gh` signed in:
+
+    python3 tools/release/release.py 0.3.0
+
+That is all. No step waits for a person:
+
+1. It writes the version into every app and commits that to `main`.
+2. It runs **Checks**. If one fails, nothing is built.
+3. It builds and tests every app, side by side. The iPhone and iPad app goes to
+   TestFlight and the Android app to Google Play's internal testing, each as soon as
+   its own tests pass. The Windows app stays in its run as a package, because the
+   Microsoft Store has no testers' track that works before the first release.
+4. When everything passed, it puts the tag `v0.3.0` on the commit.
+
+The run's page then has a report: what passed, what to know, and what changed since
+the last version. The whole thing takes an hour or two. It is free, and it can't
+release to the public.
+
+- **Something failed, or it took too long:** fix it on `main` if need be, and start
+  the same version again. It repeats only what failed, or everything if `main` has
+  changed. If GitHub had no free Mac, it tries again by itself.
+- **To see what it would do:** tick "Only say what would happen", or add `--dry-run`.
+- **Without Google Play:** take the tick away, or add `--no-play`. The first upload
+  to Google Play is never part of a release: start **Google Play testing** by hand
+  for that one (below).
+- **Windows numbers:** the Store takes no version that starts with 0, so its package
+  is one higher in the first part: 0.3.0 is 1.3.0.0 there, and 1.0.0 is 2.0.0.0. The
+  app itself says 0.3.0.
+- **To add a step,** such as a security review or a full test: make it a workflow
+  that fails when something is wrong, and add one line to `BEFORE` in
+  `tools/release/release.py`. Take its name out of `NOT_YET` there.
 
 ## TestFlight
 
@@ -83,8 +128,77 @@ GitHub's builds are numbered from 101. If Apple says a build number was used
 when you upload from a Mac, raise `CURRENT_PROJECT_VERSION` in `ios/project.yml`
 above the number that TestFlight shows.
 
-If TestFlight says "Missing Compliance", open the build there and answer Apple's
-questions about encryption.
+Apple asks about encryption for every build. The app answers it:
+`ITSAppUsesNonExemptEncryption` is false in both `Info.plist` files, because it uses
+only standard encryption and isn't sold in France
+([Apple's table](https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption/)).
+Look at that answer again before adding France, or any encryption that isn't an
+international standard. US rules can also ask the owner for a short self-classification
+report once a year.
+
+## Google Play testing
+
+**Google Play testing** (Actions tab > Google Play testing > Run workflow) builds
+the Android app from `main` and runs its tests. If they all pass, one last job
+signs the app and puts it on Google Play's internal testing track, for the testers
+on that list only. Nobody has to approve it. It is free.
+
+It never touches another track. To release a build that was tested, promote it in
+Play Console > Testing > Internal testing > Promote release.
+
+**Look in Play Console > Publishing overview before you start a run.** With every
+upload, Google also sends the other changes that are ready there for review, such
+as a new store listing. No setting in the upload prevents that. Turn on **Managed
+publishing** on that page, so that nothing goes live after a review until you say
+so. Internal testing isn't held back by it.
+
+Setting up, once. The order matters, because the key must never be in an
+environment that every branch can use:
+
+1. In this repo: Settings > Environments > New environment, called `play-testing`.
+   Under **Deployment branches and tags**, choose "Selected branches and tags" and
+   add the branch `main`.
+2. Open [Google Cloud Shell](https://shell.cloud.google.com), signed in as an owner
+   of a Google Cloud project (a free one will do), and run this with the project's
+   ID in place of PROJECT:
+
+       git clone --depth 1 https://github.com/ismailahmedmv/onebrowser
+       onebrowser/tools/setup_play_testing.sh play-testing-uploads@PROJECT.iam.gserviceaccount.com
+
+   It makes that service account if it isn't there yet, and prints two values. Add
+   them in the environment, under **Environment secrets**, as
+   `PLAY_WORKLOAD_PROVIDER` and `PLAY_SERVICE_ACCOUNT`.
+3. In Play Console: Users and permissions > Invite new users, with that service
+   account's address, and for One Browser only "View app information" and "Release
+   apps to testing tracks". It can then never release to everyone. Don't use the
+   account of the store report below: that one has a key file.
+4. On the Mac that has the upload key, copy the key, add it there as
+   `ANDROID_KEYSTORE_BASE64`, then do the same with its password as
+   `ANDROID_KEYSTORE_PASSWORD`:
+
+       base64 -i ~/.android-keys/onebrowser-upload.jks | pbcopy
+       pbcopy < ~/.android-keys/onebrowser-upload.pass
+
+Add them there, not under "Secrets and variables", where every workflow could read
+them. The run checks first that only `main` can use the environment, and stops if
+not. Anyone who can push to `main` can use the key, so be careful whom you give
+write access. To approve each upload yourself, turn on **Required reviewers** in
+the environment and add yourself.
+
+Google needs no key file here. It lets in this one job, because GitHub vouches for
+it, so there is no Google key that could expire or leak.
+
+The upload key only proves to Google who uploads. Phones see another key, which
+Google keeps (Play App Signing). If the upload key ever gets out, ask for a new one
+in Play Console > Test and release > App integrity > Play app signing > Request
+upload key reset.
+
+GitHub's builds are numbered from 101. Google Play takes only higher numbers than
+it has had, so if you upload from a Mac after that, raise `versionCode` in
+`android/app/build.gradle.kts` above the number Play Console shows.
+
+While Google Play still counts One Browser as a draft app, uploads arrive as drafts.
+The run says so. Finish each one in Play Console > Testing > Internal testing.
 
 ## Signed lists
 
@@ -125,10 +239,8 @@ same small job:
    Studio. Run `brew upgrade go node xcodegen gitleaks swiftlint detekt`.
 2. **Raise the Android target.** In `android/app/build.gradle.kts`, set
    `targetSdk` and `compileSdk` to the level Play asks for (Play Console shows
-   it under Policy status). Raise `versionCode` by one and `versionName`.
-3. **Raise the iOS build number.** In `ios/project.yml`, raise
-   `CURRENT_PROJECT_VERSION` and `MARKETING_VERSION`.
-4. **Refresh the pinned pieces** (optional, but keeps security fixes coming):
+   it under Policy status).
+3. **Refresh the pinned pieces** (optional, but keeps security fixes coming):
    - Go engine: `cd netcore && go get -u ./... && go mod tidy`, and set the
      newest `GOMOBILE` version in `tools/build_netcore.sh`
      (`go list -m golang.org/x/mobile@latest`).
@@ -147,11 +259,11 @@ same small job:
      `legal/sources/extra.json`; their versions are read from the project
      files. The tool stops if a library brings GPL code
      into an app.
-5. **Test:** `tools/build.sh test`. Then open canyoublockit.com, a country
+4. **Test:** `tools/build.sh test`. Then open canyoublockit.com, a country
    profile and a Tor tab in the simulators, and the "What sites see" check.
-6. **Build and upload:** `tools/build.sh ios` (TestFlight and the App Store) and
-   `ONEBROWSER_KS_PASS=... tools/build.sh android` (upload the `.aab` in Play
-   Console). Submit both for review.
+5. **Release:** a new version for testers, as above. When it is good, the store
+   release: `tools/build.sh ios` for the App Store, and in Play Console Testing >
+   Internal testing > Promote release.
 
 ## Crash reports
 
@@ -179,8 +291,8 @@ their own, free, from people who share diagnostics:
 ## Every major release
 
 A major release is a new feature version (0.3, 0.4, 1.0 …), not a quick fix.
-It goes through every step below before TestFlight and the Play testing
-tracks, and again before the store release. No phased release: when it's
+Testers get it with the button above. Before the store release it goes through
+every step below. No phased release: when it's
 ready, it goes to everyone.
 
 1. **Run the release check on the Mac:** `tools/release/check.sh`, with the
@@ -196,8 +308,7 @@ ready, it goes to everyone.
      Android start page, menu, Settings and a private tab,
    - the store report (step 3), if the keys are set up.
    Fix every FAIL. The full log is in `build/release/`.
-2. **Upload test builds:** `tools/build.sh ios` (TestFlight) and the Android
-   bundle to the internal testing track. Google's **pre-launch report** then
+2. **Send it to testers:** the button above. Google's **pre-launch report** then
    runs the app on real phones by itself (free). After about an hour, open
    Play Console > Test and release > Testing > Pre-launch report and check
    crashes, ANRs, accessibility and security warnings for that version.

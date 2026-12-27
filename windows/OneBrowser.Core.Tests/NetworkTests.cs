@@ -136,6 +136,19 @@ public sealed class NetworkStoreTests
     }
 
     [TestMethod]
+    public void AClosedDnsServiceIsReplaced()
+    {
+        var folder = NewFolder();
+        var store = new NetworkStore(folder, new XorSealer());
+        store.Prefs.DnsPresetId = "mullvad";
+        store.SavePrefs();
+        Assert.AreEqual("quad9", new NetworkStore(folder, new XorSealer()).Prefs.DnsPresetId);
+        store.Prefs.DnsPresetId = "mullvad-adblock";
+        store.SavePrefs();
+        Assert.AreEqual("adguard", new NetworkStore(folder, new XorSealer()).Prefs.DnsPresetId);
+    }
+
+    [TestMethod]
     public void PrivateDnsChoices()
     {
         var store = new NetworkStore(NewFolder(), new XorSealer());
