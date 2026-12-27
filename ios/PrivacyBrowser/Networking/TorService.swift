@@ -200,21 +200,32 @@ final class TorService {
     /// Asks how far Tor has got (events only report what's new) and which
     /// port it listens on. The port changes when Tor is turned off and on.
     private func readStatus(_ controller: TorController) {
-        controller.getInfoForKeys(["status/bootstrap-phase"]) { [weak self] values in
-            let progress = Self.bootstrapProgress(values.first ?? "")
+        ask(controller, "status/bootstrap-phase") { [weak self] value in
+            let progress = Self.bootstrapProgress(value)
             Task { @MainActor in
                 if let progress { self?.bootstrapped(progress, "") }
             }
         }
-        controller.getInfoForKeys(["net/listeners/socks"]) { [weak self] values in
+        ask(controller, "net/listeners/socks") { [weak self] value in
             // e.g. "127.0.0.1:49152" (quoted), maybe several.
-            let first = values.first?.split(separator: " ").first.map(String.init) ?? ""
+            let first = value.split(separator: " ").first.map(String.init) ?? ""
             let port = Int(first.trimmingCharacters(in: CharacterSet(charactersIn: "\"")).split(separator: ":").last ?? "") ?? 0
             Task { @MainActor in
                 guard let self else { return }
                 self.socksPort = port
                 self.onSocksPortChange?(port)
             }
+        }
+    }
+
+    /// Asks Tor for one value. Not TorController's getInfoForKeys: that takes
+    /// the reply to any command for its own, and then answers with nothing.
+    private func ask(_ controller: TorController, _ key: String, answer: @escaping @Sendable (String) -> Void) {
+        controller.sendCommand("GETINFO", arguments: [key], data: nil) { _, lines, stop in
+            guard let value = Self.value(of: key, in: lines) else { return false }
+            stop.pointee = true
+            answer(value)
+            return true
         }
     }
 
@@ -244,6 +255,13 @@ final class TorService {
     nonisolated static func quoted(_ value: String) -> String {
         let escaped = value.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
         return "\"\(escaped)\""
+    }
+
+    /// The value in a reply to GETINFO such as `key=value`, nil if the reply is to something else.
+    nonisolated static func value(of key: String, in lines: [Data]) -> String? {
+        let start = key + "="
+        return lines.lazy.map { String(decoding: $0, as: UTF8.self) }.first { $0.hasPrefix(start) }
+            .map { String($0.dropFirst(start.count)) }
     }
 
     /// The percentage in `NOTICE BOOTSTRAP PROGRESS=85 TAG=... SUMMARY="..."`.
@@ -411,7 +429,7 @@ enum TorBridges {
             let lines = builtin(mode.rawValue)
             if lines.isEmpty {
                 throw NSError(domain: "Tor", code: 1, userInfo: [NSLocalizedDescriptionKey:
-                    "The built-in bridges couldn't be fetched. Try again on another network, or paste your own bridges."])
+                    "There are no built-in bridges of this type yet. Choose another type, or paste your own bridges."])
             }
             return lines
         case .custom:

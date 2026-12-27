@@ -113,6 +113,9 @@ Take a line out when someone has tried it, and say here if it failed.
   (`<link rel=dns-prefetch>`), and WebView asks the network's DNS for them, also
   in a tab with a profile or Tor. The network sees the names, the sites see
   nothing. WebView has no switch for it.
+- A site rule covers that site's own addresses only. What its page loads from
+  other addresses goes the tab's own way, so in a tab without a profile the
+  site can still learn the real address through one of those.
 - Android plays HLS video (most live streams) with its own player, outside
   WebView's proxy. The app therefore refuses such video while any tab uses a
   profile, so a site that offers nothing else shows no video. With only private

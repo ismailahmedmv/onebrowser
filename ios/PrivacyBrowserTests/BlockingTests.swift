@@ -53,6 +53,11 @@ final class TorSettingsTests: XCTestCase {
     func testReadsBootstrapProgress() {
         XCTAssertEqual(TorService.bootstrapProgress(#"NOTICE BOOTSTRAP PROGRESS=85 TAG=ap_conn SUMMARY="Connecting""#), 85)
         XCTAssertNil(TorService.bootstrapProgress(""))
+        // Tor's replies to other commands can come first; taking one for the
+        // answer left the app without Tor's port, and no Tor page opened.
+        XCTAssertNil(TorService.value(of: "net/listeners/socks", in: [Data("OK".utf8)]))
+        XCTAssertNil(TorService.value(of: "net/listeners/socks", in: [Data("status/bootstrap-phase=NOTICE BOOTSTRAP PROGRESS=5".utf8), Data("OK".utf8)]))
+        XCTAssertEqual(TorService.value(of: "net/listeners/socks", in: [Data(#"net/listeners/socks="127.0.0.1:49152""#.utf8), Data("OK".utf8)]), #""127.0.0.1:49152""#)
     }
 }
 
