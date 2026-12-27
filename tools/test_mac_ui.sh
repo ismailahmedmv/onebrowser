@@ -16,7 +16,7 @@ SIGN=()
 RESULT=0
 xcodebuild test -project ios/PrivacyBrowser.xcodeproj -scheme PrivacyBrowser \
   -destination 'platform=macOS,variant=Mac Catalyst,arch=arm64' -derivedDataPath "$DERIVED" \
-  -only-testing:PrivacyBrowserUITests/DesktopLayoutTests \
+  -only-testing:PrivacyBrowserUITests/DesktopLayoutTests -only-testing:PrivacyBrowserUITests/DiagTests \
   -resultBundlePath "$DERIVED/tests.xcresult" ${SIGN[@]+"${SIGN[@]}"} -quiet || RESULT=$?
 if [[ -d $DERIVED/tests.xcresult ]]; then
   tools/test_failures.sh "$DERIVED/tests.xcresult" || true

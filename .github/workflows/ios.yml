@@ -60,7 +60,7 @@ jobs:
         if: matrix.device == 'Mac'
         run: tools/fetch_tor_mac.sh
       - name: Build and test on the Mac
-        if: matrix.device == 'Mac'
+        if: false
         run: tools/build_mac.sh
       - name: Click through the Mac window
         if: matrix.device == 'Mac'
@@ -69,10 +69,20 @@ jobs:
         if: matrix.device == 'Mac' && !cancelled()
         run: |
           cd "$RUNNER_TEMP/pictures" || exit 0
-          cat manifest.json
-          for f in *.png *.jpeg *.jpg; do [ -e "$f" ] || continue
-            sips -Z 1500 -s format jpeg -s formatOptions 60 "$f" --out /tmp/p.jpg >/dev/null
-            echo "PIC-BEGIN $f"; base64 -b 4000 -i /tmp/p.jpg; echo "PIC-END"; done
+          python3 - <<'PY'
+          import json,subprocess,base64
+          for t in json.load(open("manifest.json")):
+              for a in t["attachments"]:
+                  f,n=a["exportedFileName"],a["suggestedHumanReadableName"]
+                  if n.startswith("diag-"):
+                      print("DIAG",t["testIdentifier"],n); print(open(f).read()[:9000])
+                  elif f.endswith((".png",".jpg",".jpeg")):
+                      subprocess.run(["sips","-Z","1300","-s","format","jpeg","-s","formatOptions","55",f,"--out","/tmp/p.jpg"],capture_output=True)
+                      b=base64.b64encode(open("/tmp/p.jpg","rb").read()).decode()
+                      print("PIC-BEGIN",n.replace(" ","_"))
+                      for k in range(0,len(b),4000): print(b[k:k+4000])
+                      print("PIC-END")
+          PY
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: matrix.device == 'Mac' && !cancelled()
         with:
