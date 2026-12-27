@@ -84,6 +84,16 @@ jobs:
       - name: Build and test on the Mac
         if: matrix.device == 'Mac'
         run: tools/build_mac.sh
+      - name: Click through the Mac window
+        if: matrix.device == 'Mac'
+        run: tools/test_mac_ui.sh "$RUNNER_TEMP/pictures"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.device == 'Mac' && !cancelled()
+        with:
+          name: mac-pictures
+          path: ${{ runner.temp }}/pictures
+          if-no-files-found: ignore
+          retention-days: 5
       - name: Build and test on the ${{ matrix.device }} simulator
         if: matrix.device != 'Mac'
         env:

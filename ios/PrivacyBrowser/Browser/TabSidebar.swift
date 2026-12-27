@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// The tab list beside the page on iPad and Mac: tabs, each tab group, and
+/// The tab list beside the page on iPad: tabs, each tab group, and
 /// private tabs. Click to switch; the full tab overview is still a click away.
 struct TabSidebar: View {
     @Environment(TabStore.self) private var store
@@ -71,7 +71,6 @@ struct TabSidebar: View {
 private struct TabRow: View {
     let tab: BrowserTab
     @Environment(TabStore.self) private var store
-    @Environment(ProfileStore.self) private var profiles
 
     var body: some View {
         HStack(spacing: 8) {
@@ -98,21 +97,30 @@ private struct TabRow: View {
             .accessibilityLabel("Close \(tab.displayTitle)")
         }
         .tag(tab.id as UUID?)
-        .contextMenu {
-            if !tab.isPrivate {
-                Menu("Move to Group", systemImage: "square.stack") {
-                    if tab.groupID != nil {
-                        Button("No Group") { store.move(tab, to: nil) }
-                    }
-                    ForEach(profiles.groups.filter { $0.id != tab.groupID }) { group in
-                        Button(group.name) { store.move(tab, to: group) }
-                    }
+        .contextMenu { TabMenu(tab: tab) }
+    }
+}
+
+/// What can be done with a tab, from its row or, on Mac, its place in the strip.
+struct TabMenu: View {
+    let tab: BrowserTab
+    @Environment(TabStore.self) private var store
+    @Environment(ProfileStore.self) private var profiles
+
+    var body: some View {
+        if !tab.isPrivate {
+            Menu("Move to Group", systemImage: "square.stack") {
+                if tab.groupID != nil {
+                    Button("No Group") { store.move(tab, to: nil) }
+                }
+                ForEach(profiles.groups.filter { $0.id != tab.groupID }) { group in
+                    Button(group.name) { store.move(tab, to: group) }
                 }
             }
-            if let url = tab.url {
-                Button("Copy Address", systemImage: "doc.on.doc") { UIPasteboard.general.url = url }
-            }
-            Button("Close Tab", systemImage: "xmark", role: .destructive) { store.close(tab) }
         }
+        if let url = tab.url {
+            Button("Copy Address", systemImage: "doc.on.doc") { UIPasteboard.general.url = url }
+        }
+        Button("Close Tab", systemImage: "xmark", role: .destructive) { store.close(tab) }
     }
 }

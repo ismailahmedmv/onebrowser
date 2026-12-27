@@ -304,6 +304,26 @@ final class TabStoreTests: XCTestCase {
         XCTAssertEqual(store.selected?.displayTitle, "Start Page")
     }
 
+    func testTabStripOrderAndNeighbours() {
+        let store = makeStore()
+        let first = store.tabs[0]
+        let group = store.createGroup(name: "Work", colour: .blue, profileID: nil)
+        let grouped = store.tabs(in: group)[0]
+        let second = store.newTab()
+        let secret = store.newTab(isPrivate: true)
+        XCTAssertEqual(store.stripTabs.map(\.id), [first, second, grouped, secret].map(\.id))
+        XCTAssertEqual(store.neighbour(of: first)?.id, second.id)
+        XCTAssertEqual(store.neighbour(of: grouped)?.id, second.id, "the last tab goes to the one on its left")
+        XCTAssertNil(store.neighbour(of: secret), "never from a private tab to a normal one")
+    }
+
+    func testTabsShrinkTogetherButNotTooFar() {
+        XCTAssertEqual(Desktop.tabWidth(count: 1, in: 1000), 240)
+        XCTAssertEqual(Desktop.tabWidth(count: 10, in: 1000), 100)
+        XCTAssertEqual(Desktop.tabWidth(count: 50, in: 1000), 64)
+        XCTAssertEqual(Desktop.tabWidth(count: 0, in: 0), 64)
+    }
+
     func testPrivateTabsAreKeptApart() {
         let store = makeStore()
         let privateTab = store.newTab(isPrivate: true)

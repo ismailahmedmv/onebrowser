@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// The main browser screen. iPhone keeps the address bar at the bottom,
-/// within reach; iPad puts it at the top with the buttons beside it.
+/// within reach; iPad puts it at the top with the buttons beside it; Mac has
+/// its own window (DesktopLayout).
 struct BrowserView: View {
     @Environment(TabStore.self) private var store
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -14,7 +15,9 @@ struct BrowserView: View {
         @Bindable var ui = ui
         Group {
             if let tab = store.selected {
-                if sizeClass == .regular {
+                if Platform.hasDesktopLayout {
+                    DesktopLayout(tab: tab, actions: actions)
+                } else if sizeClass == .regular {
                     regularLayout(tab)
                 } else {
                     compactLayout(tab)
@@ -144,7 +147,11 @@ struct TabContent: View {
                 .id("\(tab.id)-\(tab.webViewGeneration)")
                 .opacity(tab.url == nil ? 0 : 1)
             if tab.url == nil, !tab.isLoading {
-                StartPage(isPrivate: tab.isPrivate)
+                if Platform.hasDesktopLayout {
+                    DesktopStartPage(isPrivate: tab.isPrivate)
+                } else {
+                    StartPage(isPrivate: tab.isPrivate)
+                }
             }
             if tab.insecureFallback != nil || tab.loadError != nil {
                 PageProblemView(tab: tab)
@@ -200,7 +207,7 @@ private struct BlockedPopupBanner: View {
 
 // MARK: - Toolbar buttons
 
-/// Shows the tab sidebar on iPad and Mac (it hides with its own button).
+/// Shows the tab sidebar on iPad (it hides with its own button).
 struct SidebarButton: View {
     @Environment(WindowUI.self) private var ui
     var body: some View {
@@ -272,7 +279,7 @@ private struct TabsButton: View {
     }
 }
 
-private struct BrowserMenu: View {
+struct BrowserMenu: View {
     let tab: BrowserTab
     let actions: BrowserActions
     @Environment(TabStore.self) private var store
@@ -303,6 +310,10 @@ private struct BrowserMenu: View {
                     }
                 }
             }
+            // Elsewhere it's a button in the toolbar.
+            if Platform.hasDesktopLayout, let url = tab.url {
+                Section { ShareLink(item: url) }
+            }
             Section {
                 Button("Close Tabs and Clear Data", systemImage: "flame", role: .destructive, action: actions.fire)
             }
@@ -328,41 +339,66 @@ private struct BrowserMenu: View {
                 }
             }
             Section {
-                if let group = profiles.group(id: tab.groupID) {
-                    // A group's tabs share one country, so this changes the group.
-                    Menu {
-                        Picker("Group Country", selection: Binding(
-                            get: { group.profileID ?? "" },
-                            set: { id in
-                                var changed = group
-                                changed.profileID = id.isEmpty ? nil : id
-                                store.updateGroup(changed)
-                            }
-                        )) {
-                            Text("Default (\(profiles.defaultProfile.name))").tag("")
-                            ForEach(profiles.profiles) { profile in
-                                Text("\(profile.flag) \(profile.name)").tag(profile.id)
-                            }
-                        }
-                    } label: {
-                        Label("\(group.name): \(tab.profile.name)", systemImage: "globe")
-                    }
-                } else {
-                    Menu {
-                        Picker("Profile", selection: Binding(get: { tab.profileID }, set: { tab.switchProfile(to: $0) })) {
-                            ForEach(profiles.profiles) { profile in
-                                Text("\(profile.flag) \(profile.name)").tag(profile.id)
-                            }
-                        }
-                    } label: {
-                        Label("Profile: \(tab.profile.name)", systemImage: "globe")
-                    }
-                }
+                ProfileMenu(tab: tab)
                 Button("Settings", systemImage: "gearshape", action: actions.showSettings)
             }
         } label: {
-            Image(systemName: "ellipsis.circle").frame(maxWidth: .infinity, maxHeight: .infinity)
+            if Platform.hasDesktopLayout {
+                Image(systemName: "ellipsis").rotationEffect(.degrees(90))
+            } else {
+                Image(systemName: "ellipsis.circle").frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
         .accessibilityLabel("More")
+    }
+}
+
+/// The tab's country profile as a menu inside the More menu.
+private struct ProfileMenu: View {
+    let tab: BrowserTab
+    @Environment(ProfileStore.self) private var profiles
+
+    var body: some View {
+        Menu {
+            ProfileChoices(tab: tab)
+        } label: {
+            if let group = profiles.group(id: tab.groupID) {
+                Label("\(group.name): \(tab.profile.name)", systemImage: "globe")
+            } else {
+                Label("Profile: \(tab.profile.name)", systemImage: "globe")
+            }
+        }
+    }
+}
+
+/// The country profiles to choose from, for the tab or its group.
+struct ProfileChoices: View {
+    let tab: BrowserTab
+    @Environment(TabStore.self) private var store
+    @Environment(ProfileStore.self) private var profiles
+
+    var body: some View {
+        if let group = profiles.group(id: tab.groupID) {
+            // A group's tabs share one country, so this changes the group.
+            Picker("Group Country", selection: Binding(
+                get: { group.profileID ?? "" },
+                set: { id in
+                    var changed = group
+                    changed.profileID = id.isEmpty ? nil : id
+                    store.updateGroup(changed)
+                }
+            )) {
+                Text("Default (\(profiles.defaultProfile.name))").tag("")
+                ForEach(profiles.profiles) { profile in
+                    Text("\(profile.flag) \(profile.name)").tag(profile.id)
+                }
+            }
+        } else {
+            Picker("Profile", selection: Binding(get: { tab.profileID }, set: { tab.switchProfile(to: $0) })) {
+                ForEach(profiles.profiles) { profile in
+                    Text("\(profile.flag) \(profile.name)").tag(profile.id)
+                }
+            }
+        }
     }
 }

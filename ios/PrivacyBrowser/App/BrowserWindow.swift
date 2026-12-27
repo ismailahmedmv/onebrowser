@@ -13,14 +13,14 @@ final class WindowUI {
     var showShields = false
     var showSettings = false
     var showLibrary = false
-    var sidebarVisible: Bool
+    /// Only on iPad.
+    var sidebarVisible = false
     /// Goes up to ask the address field to take the keyboard (Command-L).
     var focusAddressRequest = 0
 
     init(store: TabStore, session: WindowSession? = nil) {
         self.store = store
         self.session = session
-        sidebarVisible = Platform.isMac
     }
 
     func openTabOverview() {
@@ -190,8 +190,19 @@ private struct WindowTitle: UIViewRepresentable {
             apply()
         }
         private func apply() {
-            guard let scene = window?.windowScene, scene.title != title else { return }
-            scene.title = title
+            guard let scene = window?.windowScene else { return }
+            #if targetEnvironment(macCatalyst)
+            // The tabs take the title bar's place. An empty toolbar makes that
+            // row as high as the tabs, with the window's buttons in its middle.
+            if let bar = scene.titlebar, bar.titleVisibility != .hidden {
+                bar.titleVisibility = .hidden
+                bar.separatorStyle = .none
+                bar.toolbar = NSToolbar()
+                bar.toolbarStyle = .unifiedCompact
+                scene.sizeRestrictions?.minimumSize = CGSize(width: 520, height: 400)
+            }
+            #endif
+            if scene.title != title { scene.title = title }
         }
     }
 }

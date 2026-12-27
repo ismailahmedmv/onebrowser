@@ -56,11 +56,13 @@ struct BrowserCommands: Commands {
         }
 
         CommandGroup(replacing: .sidebar) {
-            Button(window?.sidebarVisible == true ? "Hide Tab Sidebar" : "Show Tab Sidebar") {
-                withAnimation { window?.sidebarVisible.toggle() }
+            if !Platform.hasDesktopLayout {
+                Button(window?.sidebarVisible == true ? "Hide Tab Sidebar" : "Show Tab Sidebar") {
+                    withAnimation { window?.sidebarVisible.toggle() }
+                }
+                .keyboardShortcut("s", modifiers: [.command, .control])
+                .disabled(window == nil)
             }
-            .keyboardShortcut("s", modifiers: [.command, .control])
-            .disabled(window == nil)
             Button("Show All Tabs") { window?.openTabOverview() }
                 .keyboardShortcut("\\", modifiers: [.command, .shift])
                 .disabled(window == nil)
@@ -118,10 +120,11 @@ struct BrowserCommands: Commands {
         tab?.webView.pageZoom = CGFloat(min(max(value, 0.5), 3))
     }
 
-    /// Tabs of the same kind as the one showing (private or normal), in order.
+    /// Tabs of the same kind as the one showing (private or normal), in the
+    /// order the window shows them.
     private var sameKindTabs: [BrowserTab] {
         guard let store else { return [] }
-        return tab?.isPrivate == true ? store.privateTabs : store.tabs
+        return tab?.isPrivate == true ? store.privateTabs : store.normalTabsInOrder
     }
 
     private func selectTab(offset: Int) {
