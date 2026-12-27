@@ -30,6 +30,26 @@ final class DeviceNetworkTests: DeviceTestCase {
         sleep(1)
     }
 
+    /// Opens the Tor Project's check page. When it doesn't see Tor, keeps what
+    /// there is to say why: the page, and the app's own check of the tab.
+    private func torCheckPasses() -> Bool {
+        open(torCheck, timeout: 90)
+        if pageSays("Congratulations", within: 30) { return true }
+        shot("Tor check failed")
+        note("Tor check page: \(problem ?? "no error"), \(pageText.isEmpty ? "nothing on the page" : String(pageText.prefix(300)))")
+        wait(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Shields are'")).firstMatch, "The shield button").tap()
+        let check = app.buttons["Check What Sites See"]
+        if check.waitForExistence(timeout: 5) {
+            scrollTo(check, "Check What Sites See")
+            check.tap()
+            sleep(25)
+            // Without the addresses: this could be the phone's own.
+            note("What sites see: " + words(in: app.collectionViews.firstMatch)
+                .replacingOccurrences(of: "[0-9a-fA-F]*[.:][0-9a-fA-F.:]{4,}", with: "(address)", options: .regularExpression))
+        }
+        return false
+    }
+
     private var addressOnPage: String? {
         firstMatch("([0-9]{1,3}\\.){3}[0-9]{1,3}|([0-9a-f]{1,4}:){3,}[0-9a-f:]+", in: pageText)
     }
@@ -37,8 +57,7 @@ final class DeviceNetworkTests: DeviceTestCase {
     func testTorConnectsAndChangesAddress() throws {
         connectTor()
         use(profile: "Tor")
-        open(torCheck, timeout: 90)
-        XCTAssertTrue(pageSays("Congratulations", within: 30), "The Tor Project's check page doesn't see Tor")
+        XCTAssertTrue(torCheckPasses(), "The Tor Project's check page doesn't see Tor")
         shot("Tor check")
         let first = try XCTUnwrap(addressOnPage, "No address on the Tor check page")
 
@@ -87,8 +106,7 @@ final class DeviceNetworkTests: DeviceTestCase {
         shot("Site rule")
         closeSettings()
         // A normal tab: only this site goes through Tor.
-        open(torCheck, timeout: 90)
-        XCTAssertTrue(pageSays("Congratulations", within: 30), "The site didn't go through Tor")
+        XCTAssertTrue(torCheckPasses(), "The site didn't go through Tor")
         let tor = addressOnPage
         shot("Site rule at work")
         open("https://api.ipify.org")

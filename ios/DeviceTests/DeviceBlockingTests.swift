@@ -60,7 +60,7 @@ final class DeviceBlockingTests: DeviceTestCase {
         let accept = "(?i)(^|\\n)(allow all|accept all|accept all cookies|allow all cookies|accept|agree|i agree|accept cookies)(\\n|$)"
         var tried: [String] = []
         var proven = 0
-        for site in ["www.cookiebot.com/en/", "www.onetrust.com", "www.iubenda.com/en/", "stackoverflow.com"] where proven < 2 {
+        for site in ["www.onetrust.com", "www.iubenda.com/en/", "stackoverflow.com", "www.cookiebot.com/en/"] where proven < 2 {
             openSettings()
             turn("Reject Cookie Pop-ups", on: false)
             closeSettings()
@@ -68,10 +68,11 @@ final class DeviceBlockingTests: DeviceTestCase {
             sleep(6)
             let shows = firstMatch(accept, in: pageText) != nil
             shot("\(site.prefix(while: { $0 != "/" })) setting off")
-            clearEverything()
-            openSettings()
-            turn("Reject Cookie Pop-ups", on: true)
-            closeSettings()
+            // Starting fresh turns the setting on again, as it is for everyone.
+            // Some of these pages are too heavy to tap through the menu.
+            app.terminate()
+            launch(reset: true)
+            if !onStartPage(wait: 8) { clearEverything() }
             guard shows else { tried.append("\(site) showed no cookie pop-up"); continue }
             open(site)
             sleep(8)
@@ -79,7 +80,9 @@ final class DeviceBlockingTests: DeviceTestCase {
             shot("\(site.prefix(while: { $0 != "/" })) setting on")
             note("\(site): pop-up with the setting off, \(left == nil ? "none" : "still there") with it on")
             XCTAssertNil(left, "The cookie pop-up on \(site) is still there")
-            clearEverything()
+            app.terminate()
+            launch(reset: true)
+            if !onStartPage(wait: 8) { clearEverything() }
             proven += 1
         }
         if !tried.isEmpty { note(tried.joined(separator: "\n")) }
