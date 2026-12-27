@@ -31,6 +31,11 @@ struct BrowserCommands: Commands {
                 .disabled(tab == nil)
         }
 
+        // On Mac these come with Command-T (Show Fonts) and Option-Command-T
+        // (Hide Toolbar), which are for new tabs here.
+        CommandGroup(replacing: .textFormatting) {}
+        CommandGroup(replacing: .toolbar) {}
+
         CommandGroup(replacing: .appSettings) {
             Button("Settings…") { window?.showSettings = true }
                 .keyboardShortcut(",")

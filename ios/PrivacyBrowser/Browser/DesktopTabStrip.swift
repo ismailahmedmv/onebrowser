@@ -254,7 +254,7 @@ struct SiteIcon: View {
     let size: CGFloat
 
     var body: some View {
-        if let host, let letter = Site.normalized(host).first {
+        if let host, let letter = Site.base(of: Site.normalized(host)).first {
             Text(String(letter).uppercased())
                 .font(.system(size: size * 0.62, weight: .bold))
                 .foregroundStyle(.white)
