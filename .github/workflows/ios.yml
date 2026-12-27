@@ -65,6 +65,9 @@ jobs:
       - name: Click through the Mac window
         if: matrix.device == 'Mac'
         run: tools/test_mac_ui.sh "$RUNNER_TEMP/pictures"
+      - name: What the app logged about menus
+        if: matrix.device == 'Mac' && !cancelled()
+        run: log show --last 15m --predicate 'process == "PrivacyBrowser" AND (eventMessage CONTAINS[c] "menu" OR eventMessage CONTAINS[c] "duplicate" OR eventMessage CONTAINS[c] "key command")' --style compact | cut -c1-600 | awk '!s[substr($0,60)]++' | head -60
       - name: Pictures in the log
         if: matrix.device == 'Mac' && !cancelled()
         run: |

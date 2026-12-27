@@ -197,7 +197,7 @@ private struct WindowTitle: UIViewRepresentable {
             if let bar = scene.titlebar, bar.titleVisibility != .hidden {
                 bar.titleVisibility = .hidden
                 bar.separatorStyle = .none
-                bar.toolbar = NSToolbar()
+                bar.toolbar = CommandLine.arguments.contains("-notoolbar") ? nil : NSToolbar()
                 bar.toolbarStyle = .unifiedCompact
                 scene.sizeRestrictions?.minimumSize = CGSize(width: 520, height: 400)
             }

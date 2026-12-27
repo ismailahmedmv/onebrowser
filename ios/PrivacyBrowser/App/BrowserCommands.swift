@@ -25,10 +25,21 @@ struct BrowserCommands: Commands {
             Button("Open Location…") { window?.focusAddressRequest += 1 }
                 .keyboardShortcut("l")
                 .disabled(window == nil)
+            if !CommandLine.arguments.contains("-menu1") {
             Divider()
             Button("Close Tab") { if let tab { store?.close(tab) } }
                 .keyboardShortcut("w")
                 .disabled(tab == nil)
+            }
+        }
+        if CommandLine.arguments.contains("-menu1") {
+        CommandGroup(replacing: .saveItem) {
+            Button("Close Tab") { if let tab { store?.close(tab) } }
+                .keyboardShortcut("w")
+                .disabled(tab == nil)
+            Button("Close Window") {}
+                .keyboardShortcut("w", modifiers: [.command, .shift])
+        }
         }
 
         // On Mac these come with Command-T (Show Fonts) and Option-Command-T

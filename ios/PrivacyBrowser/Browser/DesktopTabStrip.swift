@@ -201,7 +201,7 @@ private struct DesktopTab: View {
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(TryStyle())
             .accessibilityLabel(tab.displayTitle)
             .accessibilityAddTraits(selected ? .isSelected : [])
             if selected || hovering || width >= 90 {
@@ -295,3 +295,14 @@ private struct DesktopTabShape: Shape {
         return path
     }
 }
+
+struct TryStyle: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        if CommandLine.arguments.contains("-custom") {
+            Button(configuration).buttonStyle(LabelOnly())
+        } else if CommandLine.arguments.contains("-borderless") {
+            Button(configuration).buttonStyle(.borderless)
+        } else { Button(configuration).buttonStyle(.plain) }
+    }
+}
+struct LabelOnly: ButtonStyle { func makeBody(configuration: Configuration) -> some View { configuration.label } }
