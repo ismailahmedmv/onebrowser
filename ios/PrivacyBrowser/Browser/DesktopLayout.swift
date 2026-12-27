@@ -28,6 +28,15 @@ struct DesktopLayout: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .ignoresSafeArea(.container, edges: .top)
+            .background {
+                if Platform.isMac {
+                    Button("Find on Page") { tab.findOnPage() }
+                        .keyboardShortcut("f")
+                        .disabled(tab.url == nil)
+                        .opacity(0)
+                        .accessibilityHidden(true)
+                }
+            }
         }
     }
 }

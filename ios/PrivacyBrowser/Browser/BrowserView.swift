@@ -349,6 +349,7 @@ struct BrowserMenu: View {
                 Image(systemName: "ellipsis.circle").frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .accessibilityElement(children: .combine)
         .accessibilityLabel("More")
     }
 }

@@ -66,6 +66,12 @@ final class DesktopLayoutTests: XCTestCase {
         XCTAssertTrue(app.buttons["Close Private Tab"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Close Private Tab"].isHittable, "The selected tab isn't in view")
         keepPicture("private")
+        let w = app.windows.firstMatch
+        w.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: w.frame.width - 22, dy: 56)).click()
+        sleep(1)
+        let s2 = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); s2.name = "menu-by-place"; s2.lifetime = .keepAlways; add(s2)
+        app.typeKey(.escape, modifierFlags: [])
+        sleep(1)
         app.buttons["More"].firstMatch.click()
         XCTAssertTrue(app.menuItems["Settings"].firstMatch.waitForExistence(timeout: 5), "The More menu didn't open")
         let screen = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
