@@ -1,7 +1,7 @@
 name: TestFlight
 
-# Builds the iPhone and iPad app from main, runs its tests, and sends it to
-# TestFlight for testers in the team only. To start it: Actions tab > TestFlight >
+# Builds the iPhone and iPad app and the Mac app from main, runs their tests, and
+# sends both to TestFlight for testers in the team only. To start it: Actions tab > TestFlight >
 # Run workflow. The upload starts by itself when the tests have passed. Setting up:
 # MAINTENANCE.md, "TestFlight".
 #
@@ -49,8 +49,13 @@ jobs:
       archive: true
 
   upload:
-    name: Sign and upload
+    name: Sign and upload (${{ matrix.app }})
     needs: tests
+    strategy:
+      # Apple refusing one app doesn't stop the other.
+      fail-fast: false
+      matrix:
+        app: [iPhone, Mac]
     # The same Macs as in ios.yml. If none is free for 15 minutes the job is
     # cancelled: use "Re-run failed jobs".
     runs-on: xcode-27
@@ -67,7 +72,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download "$GITHUB_RUN_ID" --name archive --dir "$RUNNER_TEMP"
+          gh run download "$GITHUB_RUN_ID" --name "archive-${{ matrix.app }}" --dir "$RUNNER_TEMP"
           mkdir "$RUNNER_TEMP/tested"
           tar -xzf "$RUNNER_TEMP/archive.tar.gz" -C "$RUNNER_TEMP/tested"
       - name: Sign and send to TestFlight

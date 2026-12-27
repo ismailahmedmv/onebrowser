@@ -15,7 +15,7 @@ on:
         description: Only these tests (for iPhone and iPad), such as PrivacyBrowserUITests/BrowserUITests
         default: ""
       archive:
-        description: iPhone and iPad only, and keep the unsigned app for TestFlight
+        description: All three, and keep the unsigned apps for TestFlight
         type: boolean
         default: false
   workflow_call:
@@ -59,7 +59,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: ${{ fromJSON(inputs.archive && '["iPhone", "iPad"]' || inputs.device == 'all' && '["iPhone", "iPad", "Mac"]' || format('["{0}"]', inputs.device)) }}
+        device: ${{ fromJSON((inputs.archive || inputs.device == 'all') && '["iPhone", "iPad", "Mac"]' || format('["{0}"]', inputs.device)) }}
     name: ${{ matrix.device }}
     # Tor's Swift package (CTor) needs Xcode 27; the macOS 15 and 26 runners stop
     # at 26. If GitHub has none free for 15 minutes the job is cancelled: use
@@ -110,10 +110,16 @@ jobs:
           tools/archive_ios.sh "$RUNNER_TEMP/OneBrowser.xcarchive" $((100 + GITHUB_RUN_NUMBER))
           tools/upload_testflight.sh --check "$RUNNER_TEMP/OneBrowser.xcarchive"
           tar -czf archive.tar.gz -C "$RUNNER_TEMP" OneBrowser.xcarchive
+      - name: Mac app for TestFlight (not signed)
+        if: matrix.device == 'Mac' && inputs.archive
+        run: |
+          tools/archive_mac.sh "$RUNNER_TEMP/OneBrowser.xcarchive" $((100 + GITHUB_RUN_NUMBER))
+          tools/upload_testflight.sh --check "$RUNNER_TEMP/OneBrowser.xcarchive"
+          tar -czf archive.tar.gz -C "$RUNNER_TEMP" OneBrowser.xcarchive
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: matrix.device == 'iPhone' && inputs.archive
+        if: matrix.device != 'iPad' && inputs.archive
         with:
-          name: archive
+          name: archive-${{ matrix.device }}
           path: archive.tar.gz
           if-no-files-found: error
           # Long enough to repeat a failed upload without building again.

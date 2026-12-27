@@ -44,8 +44,9 @@ In onebrowser-lists, **Rebuild lists** runs by itself every Monday.
 ## TestFlight
 
 **TestFlight** (Actions tab > TestFlight > Run workflow) builds the iPhone and
-iPad app from `main` and runs its tests on both simulators. If they all pass, one
-last job signs the app and sends it to TestFlight. Nobody has to approve it. It is
+iPad app and the Mac app from `main` and runs their tests. If they all pass, the
+last jobs sign both and send them to TestFlight. On a Mac, TestFlight shows the Mac
+app once there is one; before that it offers the iPad app. Nobody has to approve it. It is
 free, and needs no Mac of your own.
 
 The build is for testers in the team only (`testFlightInternalTestingOnly`).
