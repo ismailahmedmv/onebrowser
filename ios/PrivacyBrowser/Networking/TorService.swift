@@ -251,7 +251,12 @@ final class TorService {
     /// Asks Tor for new circuits, so Tor tabs get a new address.
     func newIdentity() {
         #if TOR
-        controller?.resetConnection { _ in }
+        // Not TorController's resetConnection: it also makes Tor reload, which
+        // drops the exit country and bridges that setConfs sent.
+        controller?.sendCommand("SIGNAL", arguments: ["NEWNYM"], data: nil) { _, _, stop in
+            stop.pointee = true
+            return true
+        }
         #else
         Task.detached {
             var error: NSError?

@@ -83,6 +83,16 @@ class CountryProfilesTest {
         assertEquals("🇬🇧", again.profile(p.id)!!.flag)
     }
 
+    @Test fun aServerTestedBeforeItIsSavedIsKeptOnce() {
+        val p = socks()
+        store.save(p)
+        store.save(p.copyWith { put("name", "Renamed") })
+        assertEquals(listOf("Renamed"), store.profiles.filter { it.id == p.id }.map { it.name })
+        // The engine turns down a list that has the same id twice, and then no page loads.
+        val sent = JSONObject(store.engineConfig("tok", 0, presets, p.id)).getJSONArray("profiles")
+        assertEquals(1, (0 until sent.length()).count { sent.getJSONObject(it).getString("id") == p.id })
+    }
+
     @Test fun unreadableProfilesStopEverythingUntilADefaultIsChosen() {
         val p = socks()
         store.add(listOf(p))

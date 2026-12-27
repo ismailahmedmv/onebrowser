@@ -537,6 +537,7 @@ class TunnelUiTest {
         Thread.sleep(12_000)
         val after = torAddress("After a new address")
         check(before != null && after != null && before.first != after.first, "New Tor address: ${before?.first} becomes ${after?.first}")
+        check(after?.second == "NL", "The exit country stays NL after a new address: ${after?.second}")
         val asked = events(start).filter { it.kind == "dns" && ("torproject" in it.host || "country.is" in it.host) }
         check(asked.isEmpty(), "The network's DNS isn't asked for sites opened with Tor" + asked.joinToString("") { " ${it.host}" })
         checkOnionStaysInTor()

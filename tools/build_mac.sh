@@ -27,9 +27,13 @@ if [[ -n ${GITHUB_ACTIONS:-} ]]; then
   export TEST_RUNNER_NO_KEYCHAIN=1
 fi
 
+# tools/tunnels/mac.sh runs only its own tests.
+ONLY=()
+for test in ${ONLY_TESTS:-PrivacyBrowserTests}; do ONLY+=("-only-testing:$test"); done
+
 RESULT=0
 xcodebuild test -project ios/PrivacyBrowser.xcodeproj -scheme PrivacyBrowser \
-  -destination "$DEST" -derivedDataPath "$DERIVED" -only-testing:PrivacyBrowserTests \
+  -destination "$DEST" -derivedDataPath "$DERIVED" "${ONLY[@]}" \
   -resultBundlePath "$DERIVED/tests.xcresult" ${SIGN[@]+"${SIGN[@]}"} -quiet || RESULT=$?
 [[ ! -d $DERIVED/tests.xcresult ]] || tools/test_failures.sh "$DERIVED/tests.xcresult" || true
 [[ $RESULT == 0 ]] || exit "$RESULT"

@@ -514,6 +514,7 @@ final class TunnelUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 12)
         let after = torAddress("After a new address")
         check(before != nil && after != nil && before?.ip != after?.ip, "New Tor address: \(before?.ip ?? "") becomes \(after?.ip ?? "")")
+        check(after?.country == "NL", "The exit country stays NL after a new address: \(after?.country ?? "no answer")")
         let asked = events(after: start).filter { $0.kind == "dns" && (($0.host ?? "").contains("torproject") || ($0.host ?? "").contains("country.is")) }
         check(asked.isEmpty, "The network's DNS isn't asked for sites opened with Tor \(asked.compactMap(\.host))")
     }

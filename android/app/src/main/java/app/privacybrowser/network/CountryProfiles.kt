@@ -304,6 +304,11 @@ class CountryProfiles(context: Context, private val sealer: Sealer = KeystoreSea
         saveProfiles()
     }
 
+    /** Adds the profile, or replaces the one with its id: a new server is saved by its Test button and again by Save. */
+    fun save(profile: CountryProfile) {
+        if (customProfiles.any { it.id == profile.id }) update(profile) else add(listOf(profile))
+    }
+
     fun update(profile: CountryProfile) {
         val index = customProfiles.indexOfFirst { it.id == profile.id }
         if (index < 0) return
