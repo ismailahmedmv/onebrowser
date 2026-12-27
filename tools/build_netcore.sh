@@ -31,7 +31,7 @@ if [[ $WHAT == ios || $WHAT == all ]]; then
   rm -rf "$ROOT/ios/Frameworks/Onecore.xcframework"
   # arm64 only: every supported iPhone and iPad, Apple-silicon simulators,
   # and the Mac app (Mac Catalyst on Apple-silicon Macs).
-  gomobile bind -target=ios/arm64,iossimulator/arm64,maccatalyst/arm64 -iosversion=17.0 \
+  gomobile bind -target=ios/arm64,iossimulator/arm64,iossimulator/amd64,maccatalyst/arm64 -iosversion=17.0 \
     -ldflags="-s -w" -o "$ROOT/ios/Frameworks/Onecore.xcframework" .
   du -sh "$ROOT/ios/Frameworks/Onecore.xcframework"
 fi
