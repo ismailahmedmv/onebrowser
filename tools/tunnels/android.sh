@@ -41,20 +41,25 @@ done
 
 # Trust the lab's certificates: once for web pages, once for the engine, which
 # is written in Go and reads its own folder.
-# Just after starting, the emulator can still drop the connection.
-for _ in $(seq 10); do
-  "$ADB" wait-for-device
-  "$ADB" root >/dev/null 2>&1 || true
-  sleep 3
-  [[ $("$ADB" shell id -u 2>/dev/null | tr -d '\r') == 0 ]] && break
-done
+# adb often drops the connection while it changes between root and not.
+become() {
+  for _ in $(seq 10); do
+    "$ADB" wait-for-device
+    [[ $("$ADB" shell id -un 2>/dev/null | tr -d '\r') == "$2" ]] && return
+    "$ADB" "$1" >/dev/null 2>&1 || true
+    sleep 3
+  done
+  echo "adb didn't become $2"
+  return 1
+}
+become root root
 HASH=$(openssl x509 -inform PEM -subject_hash_old -noout -in "$LAB_DIR/ca.pem")
 "$ADB" push "$LAB_DIR/ca.pem" "/data/local/tmp/$HASH.0" >/dev/null
 for folder in /data/misc/user/0/cacerts-added /data/misc/keychain/certs-added; do
   "$ADB" shell "mkdir -p $folder && cp /data/local/tmp/$HASH.0 $folder/ && chown -R system:system $folder && chmod 755 $folder && chmod 644 $folder/$HASH.0 && restorecon -R $folder"
 done
 "$ADB" shell "chmod o+x /data/misc/keychain /data/misc/user /data/misc/user/0; ls -lZ /data/misc/keychain/certs-added"
-"$ADB" unroot >/dev/null; sleep 3; "$ADB" wait-for-device
+become unroot shell
 
 "$ADB" install -r -g android/app/build/outputs/apk/debug/app-debug.apk >/dev/null
 "$ADB" install -r android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk >/dev/null

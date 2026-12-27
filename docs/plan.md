@@ -106,9 +106,17 @@ Take a line out when someone has tried it, and say here if it failed.
 - obfs4 and meek Tor bridges don't work. The only library for them has GPL-3.0
   code, so it was taken out on 26 December 2026. An obfs4 choice saved in an
   older test build becomes Snowflake.
-- WebTunnel (built-in) works only if the Tor Project's built-in list has
-  WebTunnel bridges. If it has none, the app says so. Nobody has checked this
-  against the live list.
+- WebTunnel (built-in) can't connect: on 27 December 2026 the Tor Project's
+  built-in list had only Snowflake bridges. A WebTunnel bridge of one's own
+  still works.
+- On Android, a page can name other sites to look up ahead of time
+  (`<link rel=dns-prefetch>`), and WebView asks the network's DNS for them, also
+  in a tab with a profile or Tor. The network sees the names, the sites see
+  nothing. WebView has no switch for it.
+- Android plays HLS video (most live streams) with its own player, outside
+  WebView's proxy. The app therefore refuses such video while any tab uses a
+  profile, so a site that offers nothing else shows no video. With only private
+  DNS on, that player still asks the network's DNS.
 - On iPhone, iPad and Mac, newer versions of WebKit may make some connections
   outside a tab's proxy or Tor: looking up the names of linked sites ahead of
   time (iOS 26.0), sign-in with passkeys that several sites share (iOS 18), and

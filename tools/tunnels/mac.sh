@@ -8,9 +8,12 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 # shellcheck source=tools/tunnels/mac-dns.sh
 source tools/tunnels/mac-dns.sh
-# The app and its engine trust what the Mac trusts.
-sudo security authorizationdb write com.apple.trust-settings.admin allow
-sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain "$LAB_DIR/ca.pem"
+# The app and its engine trust what the Mac trusts. A certificate the Mac has no
+# settings for yet can be added without a dialog. Should one come after all,
+# nobody is there to answer it, so this gives up after a minute.
+perl -e 'alarm 60; exec @ARGV' sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain "$LAB_DIR/ca.pem" \
+  || echo "Adding the certificate failed: $?"
+security verify-cert -c "$LAB_DIR/ca.pem"
 
 TESTS=()
 for test in "$@"; do TESTS+=("PrivacyBrowserTests/TunnelTests/$test"); done
