@@ -50,10 +50,11 @@ struct BrowserCommands: Commands {
                 .disabled(window == nil)
         }
 
-        // Takes the place of macOS's Find, which has the same shortcut.
-        CommandGroup(replacing: .textEditing) {
+        CommandGroup(after: .textEditing) {
+            // On Mac the shortcut is in DesktopLayout: here it would clash with
+            // macOS's own Find, which only goes after this menu is made.
             Button("Find on Page…") { tab?.findOnPage() }
-                .keyboardShortcut("f")
+                .keyboardShortcut(Platform.isMac ? nil : KeyboardShortcut("f"))
                 .disabled(tab?.url == nil)
         }
 

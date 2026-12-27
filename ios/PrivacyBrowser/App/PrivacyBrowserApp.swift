@@ -29,6 +29,8 @@ final class MacMenus: UIResponder, UIApplicationDelegate {
     override func buildMenu(with builder: UIMenuBuilder) {
         super.buildMenu(with: builder)
         guard builder.system == .main else { return }
+        // Has the shortcut of Find on Page.
+        builder.remove(menu: .find)
         builder.remove(menu: .format)
         builder.remove(menu: .toolbar)
     }
