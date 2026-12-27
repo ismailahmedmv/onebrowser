@@ -18,6 +18,9 @@ start_lab() {
     sleep 1
   done
   cat "$LAB_LOG"
+  echo "Listening on this computer:"
+  sudo lsof -nP -iTCP -sTCP:LISTEN || true
+  sudo lsof -nP -iTCP:443 || true
   echo "The test servers didn't start."
   return 1
 }
