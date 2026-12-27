@@ -124,8 +124,13 @@ GitHub's builds are numbered from 101. If Apple says a build number was used
 when you upload from a Mac, raise `CURRENT_PROJECT_VERSION` in `ios/project.yml`
 above the number that TestFlight shows.
 
-If TestFlight says "Missing Compliance", open the build there and answer Apple's
-questions about encryption.
+Apple asks about encryption for every build. The app answers it:
+`ITSAppUsesNonExemptEncryption` is false in both `Info.plist` files, because it uses
+only standard encryption and isn't sold in France
+([Apple's table](https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption/)).
+Look at that answer again before adding France, or any encryption that isn't an
+international standard. US rules can also ask the owner for a short self-classification
+report once a year.
 
 ## Google Play testing
 
