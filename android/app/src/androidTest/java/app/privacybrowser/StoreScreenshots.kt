@@ -92,7 +92,7 @@ class StoreScreenshots {
         File(folder, "$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    /** The phone's own Back, which also reaches a sheet or menu. The activity's would close the app under it. */
+    /** The phone's own Back, which goes to whatever is on top. */
     private fun back() {
         instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
         Thread.sleep(1000)
@@ -121,7 +121,11 @@ class StoreScreenshots {
         compose.onNode(hasContentDescription("Shields on", substring = true)).performClick()
         compose.onNodeWithText("$REQUESTS blocked here").performTouchInput { swipeUp(startY = bottom, endY = -900f) }
         shoot("2-shields")
-        back()
+        // Not Back, which only makes the sheet smaller.
+        tap("Done")
+        waitFor("Shields to close") {
+            compose.onAllNodesWithText("$REQUESTS blocked here").fetchSemanticsNodes().isEmpty()
+        }
 
         // 3: tabs and groups. One group goes through a real SOCKS5 server on this computer.
         val london = server(ProfileKind.Socks5, "London server", "GB", "london.my-servers.example", 1080)

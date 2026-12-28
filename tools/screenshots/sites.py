@@ -97,8 +97,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         host = self.headers.get("Host", "").split(":")[0]
         found = host in SITES and self.path == "/"
-        if not found:
-            # The ad company's own requests show here if the app lets one through.
+        if host not in SITES:
+            # An ad that the app let through.
             print(f"GET {host}{self.path}", flush=True)
         data = page(host).encode() if found else b""
         self.send_response(200 if found else 404)

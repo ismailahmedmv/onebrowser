@@ -102,7 +102,7 @@ if ! grep -q '^OK (1 test' <<<"$RESULT"; then
   cat "$WORK/sites.log" "$WORK/socks.log"
   exit 1
 fi
-# The sites write down every request that isn't one of their pages: an ad that got through.
+# sites.py writes down every request to the ad companies: an ad that got through.
 if [[ -s $WORK/sites.log ]]; then
   cat "$WORK/sites.log"
   echo "The app let these through, so the pictures would say something untrue."
