@@ -42,6 +42,10 @@ workflow):
   network engine, the profiles or Tor. It uses the real Tor network a little, so
   a slow day there can fail it.
 
+- **Store screenshots:** the phone pictures for Google Play, taken in the real
+  Android app with made-up websites (`tools/screenshots`). Run it when the screens
+  change; the pictures are at the bottom of the run's page.
+
 They sign nothing with the store keys and upload nothing to a store. What they
 print and the builds they keep can be read by anyone.
 
