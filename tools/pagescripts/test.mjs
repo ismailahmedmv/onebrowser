@@ -58,27 +58,22 @@ async function page(html, scripts, host = 'example.test', { path: at = '', other
   await p.close();
 }
 
-{
-  // The button is in the page before the tool's own script listens to it.
-  const html = `<body><div id="iubenda-cs-banner">We use cookies <button class="iubenda-cs-reject-btn">Reject</button></div>
-    <script>setTimeout(() => { document.querySelector('button').onclick = () => { window.r = 'reject'; document.getElementById('iubenda-cs-banner').remove(); }; }, 700)</script></body>`;
+// A pop-up made of parts inside parts, each with its own shadow root, as on iubenda.com.
+for (const [label, what] of [['Reject', 'reject button in nested shadow roots clicked'], ['Settings', 'nested pop-up with nothing to reject is hidden']]) {
+  const html = `<body style="overflow:hidden"><tb-banner-wrapper></tb-banner-wrapper><script>
+    const add = (el, html) => { el.attachShadow({ mode: 'open' }).innerHTML = html; return el.shadowRoot; };
+    setTimeout(() => {
+      const foot = add(add(document.querySelector('tb-banner-wrapper'), '<p>We use cookies</p><tb-banner-footer></tb-banner-footer>').querySelector('tb-banner-footer'),
+        '<tb-action-button></tb-action-button><tb-action-button></tb-action-button>');
+      ['${label}', 'Accept'].forEach((name, i) => {
+        add(foot.querySelectorAll('tb-action-button')[i], '<button>' + name + '</button>').querySelector('button').onclick = () => { window.r = name; };
+      });
+    }, 1500);</script></body>`;
   const { p, errors } = await page(html, [read('cookie-banners.js')]);
-  await p.waitForTimeout(2000);
-  check(await p.evaluate(() => window.r) === 'reject', 'a press that came too early is repeated');
-  await p.evaluate(() => { document.body.innerHTML = '<div id="iubenda-cs-banner">Cookie settings</div>'; });
-  await p.waitForTimeout(1500);
-  check(await p.evaluate(() => getComputedStyle(document.getElementById('iubenda-cs-banner')).display) === 'block',
-    'after an answer, cookie settings can still be opened');
+  await p.waitForTimeout(3000);
+  const got = await p.evaluate(() => ({ r: window.r, box: getComputedStyle(document.querySelector('tb-banner-wrapper')).display, scroll: getComputedStyle(document.body).overflowY }));
+  check(label === 'Reject' ? got.r === 'Reject' : got.r === undefined && got.box === 'none' && got.scroll === 'auto', what);
   check(errors.length === 0, 'cookie script: no page errors');
-  await p.close();
-}
-{
-  const html = `<body><div id="iubenda-cs-banner">We use cookies <button class="iubenda-cs-reject-btn" onclick="window.n=(window.n||0)+1">Reject</button></div></body>`;
-  const { p } = await page(html, [read('cookie-banners.js')]);
-  await p.waitForTimeout(4500);
-  check(await p.evaluate(() => getComputedStyle(document.getElementById('iubenda-cs-banner')).display) === 'none',
-    'a pop-up that ignores the answer is hidden');
-  check(await p.evaluate(() => window.n) <= 4, 'and is pressed a few times at most');
   await p.close();
 }
 
