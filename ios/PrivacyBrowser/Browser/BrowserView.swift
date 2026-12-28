@@ -220,7 +220,7 @@ private struct BackButton: View {
         Button { tab.goBack() } label: {
             Image(systemName: "chevron.backward").frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .disabled(!tab.canGoBack)
+        .disabled(!tab.canGoBack && !tab.isReader)
         .accessibilityLabel("Back")
     }
 }

@@ -1020,3 +1020,51 @@ func TestApplyingTheSameConfigIsHarmless(t *testing.T) {
 		t.Errorf("%d more DNS lookups, %d SSH sign-ins", queries.Load()-asked, logins.Load())
 	}
 }
+
+// A connection that was still being made has the old way out too.
+func TestClosingAProfileWhileConnecting(t *testing.T) {
+	tg := newTarget(t)
+	cfg := baseConfig()
+	sshPort, fp, _ := sshServer(t, nil)
+	// Holds the SSH connection back until the profile was closed.
+	gate, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gate.Close()
+	connecting, closed := make(chan struct{}), make(chan struct{})
+	go func() {
+		c, err := gate.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		close(connecting)
+		<-closed
+		server, err := net.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(sshPort)))
+		if err != nil {
+			return
+		}
+		defer server.Close()
+		go io.Copy(server, c)
+		io.Copy(c, server)
+	}()
+	cfg.Profiles = append(cfg.Profiles, Profile{ID: "ssh", Kind: KindSSH, Host: "127.0.0.1", Port: gate.Addr().(*net.TCPAddr).Port, Username: "alice", Password: "secret", SSHHostKey: fp})
+	x, port := startEngine(t, cfg, nil)
+	go func() {
+		<-connecting
+		x.CloseProfileConnections("ssh")
+		close(closed)
+	}()
+	addr := tg.Listener.Addr().String()
+	early := openTunnel(t, port, "ssh", addr)
+	early.SetReadDeadline(time.Now().Add(3 * time.Second))
+	if _, err := early.Read(make([]byte, 1)); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Errorf("the connection being made stayed open: %v", err)
+	}
+	later := openTunnel(t, port, "ssh", addr)
+	later.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+	if _, err := later.Read(make([]byte, 1)); !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Errorf("a connection made afterwards was closed: %v", err)
+	}
+}
