@@ -6,6 +6,11 @@ name: Checks
 # same checks are part of `tools/build.sh test`.
 on:
   workflow_dispatch:
+    inputs:
+      real_sites:
+        description: Also try the cookie pop-up script on real websites
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -42,6 +47,9 @@ jobs:
       - name: The release button
         if: ${{ !cancelled() }}
         run: python3 tools/release/test_release.py
+      - name: The short test results
+        if: ${{ !cancelled() }}
+        run: python3 tools/test_ci.py
       - name: Page scripts and WebRTC guard
         if: ${{ !cancelled() }}
         run: |
@@ -49,3 +57,20 @@ jobs:
           npx playwright install --with-deps chromium
           node tools/pagescripts/test.mjs
           node tools/webrtc-guard-test.mjs
+
+  # Apart from the other checks and only when asked for, because these sites can
+  # change or be down.
+  real-sites:
+    if: inputs.real_sites
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Cookie pop-ups on real websites
+        run: |
+          npm install --no-save playwright@1.63.0
+          npx playwright install --with-deps webkit chromium
+          node tools/pagescripts/real_sites.mjs

@@ -57,7 +57,11 @@ jobs:
       - name: Unit tests
         if: steps.debug.outcome == 'success' && !cancelled() && !inputs.ui_only
         working-directory: android
-        run: ./gradlew --no-daemon :app:testDebugUnitTest
+        run: |
+          result=0
+          ./gradlew --no-daemon :app:testDebugUnitTest || result=$?
+          python3 ../tools/junit_summary.py app/build/test-results/testDebugUnitTest
+          exit $result
       - name: Release bundle (not signed) and Android Lint
         if: steps.debug.outcome == 'success' && !cancelled() && !inputs.ui_only
         working-directory: android
