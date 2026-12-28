@@ -133,7 +133,12 @@ class DeviceTestCase: XCTestCase {
         scrollTo(toggle, name)
         let wanted = on ? "1" : "0"
         // The switch is at the end of its row; a tap on the words does nothing.
-        if toggle.value as? String != wanted { toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap() }
+        // Slow machines show the change late, or lose a tap while the list still moves.
+        for _ in 0..<3 where toggle.value as? String != wanted {
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+            let end = Date().addingTimeInterval(5)
+            while toggle.value as? String != wanted, Date() < end { usleep(300_000) }
+        }
         XCTAssertEqual(toggle.value as? String, wanted, "\(name) didn't change")
     }
 
