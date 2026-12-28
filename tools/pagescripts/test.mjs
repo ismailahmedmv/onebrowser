@@ -58,6 +58,25 @@ async function page(html, scripts, host = 'example.test', { path: at = '', other
   await p.close();
 }
 
+// A pop-up made of parts inside parts, each with its own shadow root, as on iubenda.com.
+for (const [label, what] of [['Reject', 'reject button in nested shadow roots clicked'], ['Settings', 'nested pop-up with nothing to reject is hidden']]) {
+  const html = `<body style="overflow:hidden"><tb-banner-wrapper></tb-banner-wrapper><script>
+    const add = (el, html) => { el.attachShadow({ mode: 'open' }).innerHTML = html; return el.shadowRoot; };
+    setTimeout(() => {
+      const foot = add(add(document.querySelector('tb-banner-wrapper'), '<p>We use cookies</p><tb-banner-footer></tb-banner-footer>').querySelector('tb-banner-footer'),
+        '<tb-action-button></tb-action-button><tb-action-button></tb-action-button>');
+      ['${label}', 'Accept'].forEach((name, i) => {
+        add(foot.querySelectorAll('tb-action-button')[i], '<button>' + name + '</button>').querySelector('button').onclick = () => { window.r = name; };
+      });
+    }, 1500);</script></body>`;
+  const { p, errors } = await page(html, [read('cookie-banners.js')]);
+  await p.waitForTimeout(3000);
+  const got = await p.evaluate(() => ({ r: window.r, box: getComputedStyle(document.querySelector('tb-banner-wrapper')).display, scroll: getComputedStyle(document.body).overflowY }));
+  check(label === 'Reject' ? got.r === 'Reject' : got.r === undefined && got.box === 'none' && got.scroll === 'auto', what);
+  check(errors.length === 0, 'cookie script: no page errors');
+  await p.close();
+}
+
 // What the cookie script must leave alone, or answer in a harder place.
 {
   const answered = async (html, options, wait = 1300) => {
