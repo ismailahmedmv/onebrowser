@@ -13,12 +13,16 @@ on:
       app:
         description: all, android, iphone, mac or windows
         default: all
+      intel:
+        description: For iPhone, on GitHub's Intel Macs. Often a shorter wait, but iOS 26 and slower
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: tunnels-${{ github.sha }}-${{ inputs.app }}
+  group: tunnels-${{ github.sha }}-${{ inputs.app }}-${{ inputs.intel }}
 
 jobs:
   android:
@@ -53,7 +57,7 @@ jobs:
     name: iPhone
     if: ${{ inputs.app == 'all' || inputs.app == 'iphone' }}
     # Needs Xcode 27; see ios.yml.
-    runs-on: xcode-27
+    runs-on: ${{ inputs.intel && 'macos-26-intel' || 'xcode-27' }}
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,6 +66,8 @@ jobs:
           go-version-file: netcore/go.mod
           cache-dependency-path: netcore/go.sum
       - name: Network engine for iPhone
+        env:
+          INTEL_SIMULATOR: ${{ inputs.intel && '1' || '' }}
         run: |
           tools/build_netcore.sh ios
           command -v xcodegen >/dev/null || brew install xcodegen
