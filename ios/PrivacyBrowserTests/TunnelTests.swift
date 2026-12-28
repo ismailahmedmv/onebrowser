@@ -223,7 +223,7 @@ final class TunnelTests: XCTestCase {
         await checkOnlyThrough(through, after: start, "-ruled.lab.test", "Every kind of request of a site with a rule")
 
         start = await now()
-        tab.webView.evaluateJavaScript("location.href = 'https://signin-ruled.lab.test/'")
+        tab.webView.evaluateJavaScript("location.href = 'https://signin-ruled.lab.test/'", completionHandler: nil)
         _ = await waitFor(20) { await self.page("signin-ruled.lab.test", after: start) != nil }
         let signin = await page("signin-ruled.lab.test", after: start)
         await check(signin?.exit == through, "The page sends the tab to a sign-in, which stays on the rule's profile")
@@ -245,7 +245,7 @@ final class TunnelTests: XCTestCase {
             await checkVisit(tab, "direct", "from-\(id)-start.lab.test", "Before \(id)")
             try await Task.sleep(for: .seconds(1))
             start = await now()
-            tab.webView.evaluateJavaScript(way)
+            tab.webView.evaluateJavaScript(way, completionHandler: nil)
             _ = await waitFor(20) { await self.page("gate-\(id).lab.test", after: start) != nil }
             let seen = await page("gate-\(id).lab.test", after: start)
             await check(seen?.exit == through && tab.ruleProfileID == own.id, "\(id): the tab moves to the rule's profile")
