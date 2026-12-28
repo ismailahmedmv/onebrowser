@@ -11,6 +11,12 @@ name: TestFlight
 # that run other people's code.
 on:
   workflow_dispatch:
+    inputs:
+      app:
+        description: Which app to send
+        type: choice
+        options: [all, iPhone and iPad, Mac]
+        default: all
 
 permissions: {}
 
@@ -42,6 +48,7 @@ jobs:
   phones:
     name: Build and test
     needs: guard
+    if: inputs.app != 'Mac'
     permissions:
       contents: read
       actions: read
@@ -85,7 +92,7 @@ jobs:
     needs: [guard, phones, upload]
     # Also when the phones failed: the Mac app has its own tests to pass, and the
     # run stays red.
-    if: ${{ !cancelled() && needs.guard.result == 'success' }}
+    if: ${{ !cancelled() && needs.guard.result == 'success' && inputs.app != 'iPhone and iPad' }}
     permissions:
       contents: read
       actions: read
