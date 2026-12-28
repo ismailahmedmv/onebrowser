@@ -48,7 +48,7 @@ private struct DesktopToolbar: View {
     var body: some View {
         HStack(spacing: 2) {
             Button { tab.goBack() } label: { Image(systemName: "arrow.backward") }
-                .disabled(!tab.canGoBack)
+                .disabled(!tab.canGoBack && !tab.isReader)
                 .accessibilityLabel("Back")
                 .help("Back")
             Button { tab.goForward() } label: { Image(systemName: "arrow.forward") }
