@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -922,6 +923,50 @@ func TestStartRevivesDeadPort(t *testing.T) {
 		}
 		quickly(t, "Stop", x.Stop)
 	})
+}
+
+func TestClosingOneProfilesConnections(t *testing.T) {
+	tg := newTarget(t)
+	cfg := baseConfig()
+	sshPort, fp, _ := sshServer(t, nil)
+	cfg.Profiles = append(cfg.Profiles, Profile{ID: "ssh", Kind: KindSSH, Host: "127.0.0.1", Port: sshPort, Username: "alice", Password: "secret", SSHHostKey: fp})
+	x, port := startEngine(t, cfg, nil)
+	addr := tg.Listener.Addr().String()
+	direct, through := openTunnel(t, port, "direct", addr), openTunnel(t, port, "ssh", addr)
+	x.CloseProfileConnections("ssh")
+	x.CloseProfileConnections("nobody")
+	through.SetReadDeadline(time.Now().Add(3 * time.Second))
+	if _, err := through.Read(make([]byte, 1)); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Errorf("the profile's connection stayed open: %v", err)
+	}
+	direct.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+	if _, err := direct.Read(make([]byte, 1)); !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Errorf("another profile's connection was closed: %v", err)
+	}
+	openTunnel(t, port, "ssh", addr)
+}
+
+// An onion site can take Tor over 25 seconds to find, so Tor gets longer.
+func TestTorGetsLongerToConnect(t *testing.T) {
+	cfg := baseConfig()
+	cfg.AppProfile = "tor"
+	cfg.Profiles = append(cfg.Profiles, Profile{ID: "tor", Kind: KindTor})
+	cfg.Rules = append(cfg.Rules, Rule{Site: "ruled.test", ProfileID: "tor"})
+	x, _ := startEngine(t, cfg, nil)
+	for _, c := range []struct {
+		user, host string
+		want       time.Duration
+	}{
+		{"tor", "site.test", torDialTimeout},
+		{AppUser, "site.test", torDialTimeout},
+		{"direct", "ruled.test", torDialTimeout},
+		{"direct", "site.test", dialTimeout},
+		{"nobody", "site.test", dialTimeout},
+	} {
+		if got := x.e.patience(c.user, c.host); got != c.want {
+			t.Errorf("%s to %s: %v, want %v", c.user, c.host, got, c.want)
+		}
+	}
 }
 
 func TestApplyingTheSameConfigIsHarmless(t *testing.T) {

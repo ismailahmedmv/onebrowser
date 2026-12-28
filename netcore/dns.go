@@ -305,8 +305,6 @@ var dnsPresets = []DNSPreset{
 	{ID: "cloudflare", Name: "Cloudflare", Detail: "Fast, no filtering", URL: "https://cloudflare-dns.com/dns-query", Bootstrap: []string{"1.1.1.1", "1.0.0.1", "2606:4700:4700::1111"}},
 	{ID: "cloudflare-security", Name: "Cloudflare Security", Detail: "Blocks malware", URL: "https://security.cloudflare-dns.com/dns-query", Bootstrap: []string{"1.1.1.2", "1.0.0.2"}},
 	{ID: "quad9", Name: "Quad9", Detail: "Blocks malware, Swiss non-profit", URL: "https://dns.quad9.net/dns-query", Bootstrap: []string{"9.9.9.9", "149.112.112.112", "2620:fe::fe"}},
-	{ID: "mullvad", Name: "Mullvad", Detail: "No filtering, no logs", URL: "https://dns.mullvad.net/dns-query", Bootstrap: []string{"194.242.2.2", "2a07:e340::2"}},
-	{ID: "mullvad-adblock", Name: "Mullvad Ad Blocking", Detail: "Blocks ads and trackers", URL: "https://adblock.dns.mullvad.net/dns-query", Bootstrap: []string{"194.242.2.3", "2a07:e340::3"}},
 	{ID: "adguard", Name: "AdGuard", Detail: "Blocks ads and trackers", URL: "https://dns.adguard-dns.com/dns-query", Bootstrap: []string{"94.140.14.14", "94.140.15.15"}},
 	{ID: "google", Name: "Google", Detail: "No filtering", URL: "https://dns.google/dns-query", Bootstrap: []string{"8.8.8.8", "8.8.4.4", "2001:4860:4860::8888"}},
 	{ID: "nextdns", Name: "NextDNS", Detail: "Your own NextDNS setup", URL: "https://dns.nextdns.io/", Bootstrap: []string{"45.90.28.0", "45.90.30.0"}, NeedsID: true},

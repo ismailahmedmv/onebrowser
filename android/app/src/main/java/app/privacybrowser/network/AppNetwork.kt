@@ -36,6 +36,7 @@ class AppNetwork(
             keepBridgesFresh()
         }
         tor.onReady = ::keepBridgesFresh
+        tor.onRouteChange = { engine.closeConnections(CountryProfile.TOR_ID) }
     }
 
     /** Applies the current settings. Call on the main thread. */

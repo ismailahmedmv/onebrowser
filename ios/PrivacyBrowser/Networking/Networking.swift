@@ -91,6 +91,11 @@ final class NetworkEngine {
         routes.first { $0.store === store }?.port
     }
 
+    /// Closes a profile's open connections, so pages make new ones.
+    func closeConnections(of profileID: String) {
+        engine?.closeProfileConnections(profileID)
+    }
+
     func stop() {
         engine?.stop()
         state = .stopped

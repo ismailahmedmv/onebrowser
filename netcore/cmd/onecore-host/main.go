@@ -214,6 +214,7 @@ func (h *host) call(method string, raw json.RawMessage) (any, error) {
 		if err := onecore.StartTor(p.TorPath, p.DataDir, p.GeoIPDir, p.Options); err != nil {
 			return nil, err
 		}
+		h.engine.CloseProfileConnections(onecore.KindTor)
 		return map[string]int{"socksPort": onecore.TorSocksPort()}, nil
 	case "torSocksPort":
 		return onecore.TorSocksPort(), nil
@@ -222,7 +223,11 @@ func (h *host) call(method string, raw json.RawMessage) (any, error) {
 	case "torDisable":
 		return true, onecore.TorDisable()
 	case "torNewIdentity":
-		return true, onecore.TorNewIdentity()
+		if err := onecore.TorNewIdentity(); err != nil {
+			return nil, err
+		}
+		h.engine.CloseProfileConnections(onecore.KindTor)
+		return true, nil
 	case "stopTor":
 		onecore.StopTor()
 		return true, nil
