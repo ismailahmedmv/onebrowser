@@ -109,6 +109,8 @@ class BrowserTab(
     /** Host and address of the page that is open, read by the network thread. */
     @Volatile var pageHost: String? = null
     @Volatile var pageUrl: String? = null
+    /** The last page address this tab asked for. Until the first page starts, it's all the network thread has to go by. */
+    @Volatile internal var openingUrl: String? = null
 
     /** For a tab a page opened (a pop-up): the tab that opened it. */
     var openerId: Long? = null
