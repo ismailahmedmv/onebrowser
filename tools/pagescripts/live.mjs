@@ -4,8 +4,8 @@ const cur = fs.readFileSync('tools/pagescripts/cookie-banners.js', 'utf8');
 const hook = `(()=>{window.__sh=[];const a=Element.prototype.attachShadow;Element.prototype.attachShadow=function(o){const r=a.call(this,o);window.__sh.push([this.localName+'#'+this.id+'.'+this.className,o.mode,r]);return r}})();`;
 const look = () => {
   const d = (el) => { const s = getComputedStyle(el), r = el.getBoundingClientRect(); return `${el.localName}#${el.id}.${el.getAttribute('class')} style="${(el.getAttribute('style') || '').slice(0, 200)}" [${s.display},${s.visibility},${s.position},op${s.opacity}] ${Math.round(r.x)},${Math.round(r.y)},${Math.round(r.width)}x${Math.round(r.height)} text=${JSON.stringify((el.innerText || '').slice(0, 160))}`; };
-  const out = [];
-  for (const el of document.querySelectorAll('[id*="iubenda"],[class*="iubenda"]')) out.push('IUB ' + d(el));
+  const out = ['BODY ' + document.body.innerText.length + ' says ' + /Denying consent/.test(document.documentElement.outerHTML)];
+  for (const el of document.querySelectorAll('[id*="iubenda-cs"],[class*="iubenda-cs"]')) out.push('IUB ' + d(el));
   for (const el of document.querySelectorAll('body *')) if (/fixed/.test(getComputedStyle(el).position)) out.push('FIX ' + d(el));
   const deep = (root, w) => { const h = (root.innerHTML || '').match(/.{300}(Denying consent|withdraw your consent).{900}/s); if (h) out.push('HTML ' + w + ' ' + h[0]); };
   deep(document.documentElement, 'page');
