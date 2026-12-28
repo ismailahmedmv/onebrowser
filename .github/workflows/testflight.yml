@@ -21,7 +21,8 @@ on:
 permissions: {}
 
 concurrency:
-  group: testflight
+  # The Mac app doesn't have to wait for a phone build that is still in line.
+  group: testflight-${{ inputs.app }}
   cancel-in-progress: false
 
 jobs:
