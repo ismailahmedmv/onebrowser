@@ -1,5 +1,6 @@
 package app.privacybrowser
 
+import android.accessibilityservice.AccessibilityService
 import android.graphics.Bitmap
 import android.view.WindowManager
 import androidx.compose.ui.test.hasContentDescription
@@ -10,6 +11,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.privacybrowser.browser.BrowserTab
@@ -68,7 +71,11 @@ class StoreScreenshots {
 
     /** Waits until the tab on screen shows its page with everything on it blocked, and keeps its picture for the tab list. */
     private fun finish(tab: BrowserTab) {
-        waitFor("${tab.url}") { tab.finishedLoads > 0 && !tab.isLoading }
+        try {
+            waitFor("${tab.url}") { tab.finishedLoads > 0 && !tab.isLoading }
+        } catch (e: AssertionError) {
+            throw AssertionError("${e.message}: ${tab.progress}%, ${tab.finishedLoads} loads, ${tab.loadError}, ${manager.network.engine.state}")
+        }
         assertEquals("problem with ${tab.url}", null, tab.loadError)
         waitFor("the ads on ${tab.url} to be blocked") { tab.blockedCount >= REQUESTS }
         Thread.sleep(1500)
@@ -85,8 +92,10 @@ class StoreScreenshots {
         File(folder, "$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    /** The phone's own Back, which also reaches a sheet or menu. The activity's would close the app under it. */
     private fun back() {
-        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+        Thread.sleep(1000)
         compose.waitForIdle()
     }
 
@@ -110,7 +119,7 @@ class StoreScreenshots {
 
         // 2: Shields.
         compose.onNode(hasContentDescription("Shields on", substring = true)).performClick()
-        compose.waitForIdle()
+        compose.onNodeWithText("$REQUESTS blocked here").performTouchInput { swipeUp(startY = bottom, endY = -900f) }
         shoot("2-shields")
         back()
 
