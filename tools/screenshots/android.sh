@@ -73,18 +73,17 @@ for scale in window_animation_scale transition_animation_scale animator_duration
   "$ADB" shell settings put global "$scale" 0
 done
 "$ADB" shell settings put global private_dns_mode off
-# 9:16, as Google Play asks, and a clean status bar with full signs.
+# 9:16, as Google Play asks, and only the time in the status bar:
+# the emulator's signal is never full, and Google wants full signs or none.
 "$ADB" shell wm size 1080x1920
 "$ADB" shell wm density 420
 "$ADB" shell cmd uimode night no
-# The emulator's mobile signal is never full, and Google wants full signs or none.
-"$ADB" shell settings put secure icon_blacklist mobile
 "$ADB" shell settings put global sysui_demo_allowed 1
 demo() { "$ADB" shell am broadcast -p com.android.systemui -a com.android.systemui.demo -e command "$@" >/dev/null; }
 demo enter
 demo clock -e hhmm 1000
-demo battery -e level 100 -e plugged false
 demo notifications -e visible false
+"$ADB" shell cmd statusbar send-disable-flag system-icons
 
 "$ADB" install -r -g android/app/build/outputs/apk/debug/app-debug.apk >/dev/null
 "$ADB" install -r android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk >/dev/null
