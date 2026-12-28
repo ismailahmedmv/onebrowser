@@ -1,51 +1,13 @@
 name: Checks
-
-# The network engine's tests, the licence list, and the page scripts in a real
-# browser. The apps' own tests run in their build workflows.
-# Runs only when started by hand (Actions tab > Checks > Run workflow). The
-# same checks are part of `tools/build.sh test`.
-on:
-  workflow_dispatch:
-
-permissions:
-  contents: read
-
-concurrency:
-  group: checks-${{ github.ref }}
-  cancel-in-progress: true
-
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
 jobs:
-  engine-and-scripts:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: netcore/go.mod
-          cache-dependency-path: netcore/go.sum
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "22"
-      - name: Network engine tests
-        working-directory: netcore
-        run: |
-          go vet ./...
-          go test ./...
-      - name: Known security problems in the engine's libraries
-        if: ${{ !cancelled() }}
-        working-directory: netcore
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
-      - name: Licence list matches the code
-        if: ${{ !cancelled() }}
-        run: python3 tools/build_licenses.py --check
-      - name: The release button
-        if: ${{ !cancelled() }}
-        run: python3 tools/release/test_release.py
-      - name: Page scripts and WebRTC guard
-        if: ${{ !cancelled() }}
-        run: |
+      - run: |
           npm install --no-save playwright@1.63.0
-          npx playwright install --with-deps chromium
-          node tools/pagescripts/test.mjs
-          node tools/webrtc-guard-test.mjs
+          npx playwright install --with-deps webkit >/dev/null
+          node tools/pagescripts/live.mjs
