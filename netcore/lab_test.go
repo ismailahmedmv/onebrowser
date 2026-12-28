@@ -267,7 +267,11 @@ func (b *lab) page(w http.ResponseWriter, r *http.Request, exit string) {
 		w.Header().Set("Content-Type", "text/html")
 		io.WriteString(w, strings.NewReplacer("__ID__", id, "__EXIT__", exit, "__LAB__", b.host).Replace(labProbePage))
 	case "/redirect":
-		http.Redirect(w, r, r.URL.Query().Get("to"), http.StatusFound)
+		code := http.StatusFound
+		if r.URL.Query().Has("post") {
+			code = http.StatusTemporaryRedirect // A sent form is sent again.
+		}
+		http.Redirect(w, r, r.URL.Query().Get("to"), code)
 	case "/file.bin":
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.Header().Set("Content-Disposition", `attachment; filename="file.bin"`)

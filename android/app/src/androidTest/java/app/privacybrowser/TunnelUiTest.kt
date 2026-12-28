@@ -399,7 +399,7 @@ class TunnelUiTest {
     @Test fun t12_aSiteRuleCoversThePage() {
         val through = "lab-tcp-reality"
         addProfiles("lab-socks5", through)
-        for (site in listOf("probe-ruled", "probe-ruledprivate", "probe-ruledgroup", "gate-ruledjs", "gate-ruledform", "gate-ruledto")) setRule("$site.lab.test", through)
+        for (site in listOf("probe-ruled", "probe-ruledprivate", "probe-ruledgroup", "gate-ruledjs", "gate-ruledform", "gate-ruledpost", "gate-ruledto")) setRule("$site.lab.test", through)
         checkVisit("direct", "first.lab.test", "A tab without a profile")
         var start = openProbe("ruled", through)
         checkOnlyThrough(through, start, "-ruled.lab.test", "Every kind of request of a site with a rule")
@@ -421,6 +421,7 @@ class TunnelUiTest {
         val ways = mapOf(
             "ruledjs" to "location.href = 'https://gate-ruledjs.lab.test/'",
             "ruledform" to "const f = document.createElement('form'); f.method = 'post'; f.action = 'https://gate-ruledform.lab.test/'; document.documentElement.append(f); f.submit()",
+            "ruledpost" to "const f = document.createElement('form'); f.method = 'post'; f.action = 'https://hop.lab.test/redirect?post&to=' + encodeURIComponent('https://gate-ruledpost.lab.test/'); document.documentElement.append(f); f.submit()",
             "ruledto" to "location.href = 'https://hop.lab.test/redirect?to=' + encodeURIComponent('https://gate-ruledto.lab.test/')",
         )
         for ((id, way) in ways) {

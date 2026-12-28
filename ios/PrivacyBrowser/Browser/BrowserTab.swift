@@ -119,6 +119,10 @@ final class BrowserTab: NSObject, Identifiable {
         let state: Data?
     }
 
+    /// A page is on its way and hasn't shown anything yet. WebKit still calls
+    /// it a tapped link when the server sends it on to another site.
+    @ObservationIgnored private var isUnderWay = false
+
     /// Where Back goes when this web view has no page before this one.
     @ObservationIgnored private var crossings: [Crossing] = []
 
@@ -283,6 +287,7 @@ final class BrowserTab: NSObject, Identifiable {
         snapshot = nil
         isReader = false
         lostOutOfSight = false
+        isUnderWay = false
         restoreState = nil
         restorePending = false
         canGoBack = !crossings.isEmpty
@@ -571,7 +576,8 @@ final class BrowserTab: NSObject, Identifiable {
         privateStores = PrivateStores()
         dropWebView()
         _ = webView
-        if let current, !lostProfile {
+        // If its site rule changed too, updateSiteRule opens the page, or asks first.
+        if let current, !lostProfile, ruleAfter(current, stays: true) == ruleProfileID {
             loadError = nil
             start(current)
         }
@@ -769,7 +775,7 @@ extension BrowserTab: WKNavigationDelegate {
         }
         // A pop-up stays, because it can talk to the page that opened it.
         // So does a form: payments go from site to site that way.
-        let stays = navigationAction.navigationType != .linkActivated || opener != nil || target.host().map(Site.base) == host.map(Site.base)
+        let stays = navigationAction.navigationType != .linkActivated || isUnderWay || opener != nil || target.host().map(Site.base) == host.map(Site.base)
         let rule = ruleAfter(target, stays: stays)
         if rule != ruleProfileID {
             // Not now: WebKit still waits for this web view's answer. A form
@@ -808,9 +814,11 @@ extension BrowserTab: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         loadError = nil
         insecureFallback = nil
+        isUnderWay = true
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        isUnderWay = false
         isReader = readerNavigation
         readerNavigation = false
         blockedHosts = [:]
@@ -825,6 +833,7 @@ extension BrowserTab: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        isUnderWay = false
         let nsError = error as NSError
         if nsError.domain == NSURLErrorDomain, nsError.code == NSURLErrorCancelled { return }
         // WebKit reports "frame load interrupted" when a download or app link takes over.

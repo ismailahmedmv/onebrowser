@@ -213,7 +213,7 @@ final class TunnelTests: XCTestCase {
     /// A site with a rule takes its whole page along, however the tab got there.
     func test12ASiteRuleCoversThePage() async throws {
         let own = try await add("lab-tcp-reality"), through = "lab-tcp-reality"
-        for site in ["probe-ruled", "probe-ruledprivate", "probe-ruledgroup", "gate-ruledjs", "gate-ruledform", "gate-ruledto"] {
+        for site in ["probe-ruled", "probe-ruledprivate", "probe-ruledgroup", "gate-ruledjs", "gate-ruledform", "gate-ruledpost", "gate-ruledto"] {
             profiles.setRule(site: "\(site).lab.test", profileID: own.id)
         }
         store.applyNetworkChange()
@@ -238,6 +238,7 @@ final class TunnelTests: XCTestCase {
         let ways = [
             ("ruledjs", "location.href = 'https://gate-ruledjs.lab.test/'"),
             ("ruledform", "const f = document.createElement('form'); f.method = 'post'; f.action = 'https://gate-ruledform.lab.test/'; document.documentElement.append(f); f.submit()"),
+            ("ruledpost", "const f = document.createElement('form'); f.method = 'post'; f.action = 'https://hop.lab.test/redirect?post&to=' + encodeURIComponent('https://gate-ruledpost.lab.test/'); document.documentElement.append(f); f.submit()"),
             ("ruledto", "location.href = 'https://hop.lab.test/redirect?to=' + encodeURIComponent('https://gate-ruledto.lab.test/')"),
         ]
         for (id, way) in ways {

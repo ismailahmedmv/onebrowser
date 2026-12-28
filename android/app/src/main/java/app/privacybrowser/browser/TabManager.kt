@@ -1165,17 +1165,20 @@ class TabManager(
          * before (shouldOverrideUrlLoading); a form that is sent, a pop-up's
          * first page and Back only come by here. A sent form is lost then.
          */
-        private fun checkRule(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-            val rule = ruleAfter(tab, request.url.host, stays = true)
-            if (rule == tab.ruleId) return null
-            val url = request.url.toString()
+        private fun checkRule(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+            if (moveForRule(view, request.url.toString())) emptyResponse() else null
+
+        /** Opens [url] in another WebView if its site rule asks for one; false if this one is right. */
+        private fun moveForRule(view: WebView, url: String): Boolean {
+            val rule = ruleAfter(tab, Uri.parse(url).host, stays = true)
+            if (rule == tab.ruleId) return false
             val page = tab.pageUrl?.takeIf { it != url && (it.startsWith("https://") || it.startsWith("http://")) }
             main.post {
                 if (view !== tab.webView || tabFor(view) == null) return@post
                 cross(tab, rule, page?.let { Crossing(it, tab.ruleId, state = null) })
                 load(tab, url, stays = true)
             }
-            return emptyResponse()
+            return true
         }
 
         /** The first page a pop-up opens: PopupPolicy says whether it may. */
@@ -1235,6 +1238,10 @@ class TabManager(
         }
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+            // A sent form that the server sends on to a site with a rule comes by nowhere else.
+            if (!tab.held && view === tab.webView && (url.startsWith("https://") || url.startsWith("http://")) &&
+                moveForRule(view, url)
+            ) view.stopLoading()
             // Its page is gone, so the pop-up can't report back to it any more.
             discardBlockedPopup(tab)
             tab.appQuestion = null
