@@ -36,6 +36,7 @@ type engine struct {
 	conns    sync.Map     // net.Conn -> struct{}
 	routed   sync.Map     // *routedConn -> struct{}
 	moves    atomic.Int64 // times closeRoute was called
+	closings sync.Map     // route key -> *atomic.Int64, the times it was closed
 	wg       sync.WaitGroup
 	closed   atomic.Bool
 	ctx      context.Context // ends when the engine closes
@@ -137,13 +138,13 @@ func routeKey(p *Profile) string {
 // routedConn is an open connection and the route it was made for.
 type routedConn struct {
 	user, host string
-	key        string
+	route      route
 	close      func()
 }
 
 // closeIfMoved closes the connection if a new one would go another way.
 func (r *routedConn) closeIfMoved(e *engine) bool {
-	if e.currentRoute(r.user, r.host) == r.key {
+	if e.currentRoute(r.user, r.host) == r.route {
 		return false
 	}
 	r.close()
@@ -151,7 +152,8 @@ func (r *routedConn) closeIfMoved(e *engine) bool {
 }
 
 // closeRoute closes the open connections that go out through profile id, so
-// that a web view makes new ones.
+// that a web view makes new ones. One that is still being made is closed as
+// soon as it's there: it may have started on the old way out.
 func (e *engine) closeRoute(id string) {
 	e.mu.RLock()
 	key, ok := e.routeKeys[id]
@@ -160,16 +162,31 @@ func (e *engine) closeRoute(id string) {
 		return
 	}
 	e.moves.Add(1) // for plain http, which isn't in routed
+	count, _ := e.closings.LoadOrStore(key, new(atomic.Int64))
+	count.(*atomic.Int64).Add(1)
 	e.routed.Range(func(k, _ any) bool {
-		if r := k.(*routedConn); r.key == key {
-			r.close()
-		}
+		k.(*routedConn).closeIfMoved(e)
 		return true
 	})
 }
 
-// currentRoute names the route host takes now for a sign-in name.
-func (e *engine) currentRoute(user, host string) string {
+// route is a way out: the profile's routeKey, and how often closeRoute had
+// closed it when the connection was started.
+type route struct {
+	key      string
+	closings int64
+}
+
+// currentRoute is the route host takes now for a sign-in name.
+func (e *engine) currentRoute(user, host string) route {
+	r := route{key: e.currentKey(user, host)}
+	if count, ok := e.closings.Load(r.key); ok {
+		r.closings = count.(*atomic.Int64).Load()
+	}
+	return r
+}
+
+func (e *engine) currentKey(user, host string) string {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	id := e.resolveLocked(user)
