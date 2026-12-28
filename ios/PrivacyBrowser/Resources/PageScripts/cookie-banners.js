@@ -21,12 +21,14 @@
   // Usercentrics keeps its buttons in a shadow root.
   const shadowHosts = '#usercentrics-root, #usercentrics-cmp-ui';
   const shadowReject = '[data-testid="uc-deny-all-button"], [data-action-type="deny"]';
+  // iubenda's newer pop-up is made of parts inside parts, each with its own shadow root.
+  const nestedHosts = 'tb-banner-wrapper';
   // Boxes to hide when there was nothing to press.
   const boxes = [
     '#onetrust-consent-sdk', '#CybotCookiebotDialog', '#didomi-host', '.qc-cmp2-container',
     '#usercentrics-root', '#usercentrics-cmp-ui', '#truste-consent-track', '.fc-consent-root', '#iubenda-cs-banner',
     '.cky-consent-container', '.cmplz-cookiebanner', '#cookie-law-info-bar', '.osano-cm-window',
-    '#cmpbox', '#cmpbox2', '.cc-window', '#cookiescript_injected', '#tarteaucitronRoot',
+    '#cmpbox', '#cmpbox2', '.cc-window', 'tb-banner-wrapper', '#cookiescript_injected', '#tarteaucitronRoot',
     '[id^="sp_message_container_"]', '.klaro',
   ];
   const what = '( (all|(all )?(optional|additional|analytics|non-?essential|unnecessary)))?( cookies)?';
@@ -87,12 +89,26 @@
     return false;
   };
 
+  // The button that says reject, in a shadow root or one inside it.
+  const nestedReject = (root) => {
+    for (const el of root.querySelectorAll('*')) {
+      if (el.matches('button, [role="button"]') && saysReject(el) && visible(el)) return el;
+      const inner = el.shadowRoot && nestedReject(el.shadowRoot);
+      if (inner) return inner;
+    }
+    return null;
+  };
+
   const rejectButton = () => {
     for (const el of document.querySelectorAll(reject)) if (visible(el)) return el;
     for (const el of document.querySelectorAll(rejectIfItSaysSo)) if (visible(el) && saysReject(el)) return el;
     for (const host of document.querySelectorAll(shadowHosts)) {
       const el = host.shadowRoot && host.shadowRoot.querySelector(shadowReject);
       if (visible(el)) return el;
+    }
+    for (const host of document.querySelectorAll(nestedHosts)) {
+      const el = host.shadowRoot && nestedReject(host.shadowRoot);
+      if (el) return el;
     }
     if (accountAccess) return null;
     for (const el of document.querySelectorAll('button, [role="button"], input[type="button"], input[type="submit"]')) {
@@ -119,7 +135,9 @@
     hidden = document.createElement('style');
     hidden.textContent = boxes.join(',') + '{display:none!important}' +
       'html.ot-sdk-overflow-hidden,body.ot-sdk-overflow-hidden,html.didomi-popup-open,body.didomi-popup-open,' +
-      'body.qc-cmp-ui-showing,html.sp-message-open,body.cmpbox-overflow{overflow:auto!important;position:static!important}';
+      'body.qc-cmp-ui-showing,html.sp-message-open,body.cmpbox-overflow{overflow:auto!important;position:static!important}' +
+      // On its own: an older web view that doesn't know :has skips the whole rule.
+      'body:has(tb-banner-wrapper){overflow:auto!important}';
     (document.head || document.documentElement).appendChild(hidden);
   };
 
@@ -132,7 +150,8 @@
     });
     observer.observe(document.documentElement, { childList: true, subtree: true });
     // Pop-ups that were in the page all along and are only now shown.
-    setTimeout(attempt, 1000);
+    // The observer doesn't see inside shadow roots, so look a few more times.
+    for (const wait of [1000, 4000, 6000, 8000]) setTimeout(attempt, wait);
     setTimeout(() => { attempt(); hide(); }, 2500);
     // After 10 seconds, stop looking.
     setTimeout(() => { attempt(); observer.disconnect(); done = true; }, 10000);

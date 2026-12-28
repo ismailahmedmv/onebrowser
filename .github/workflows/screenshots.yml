@@ -1,0 +1,48 @@
+name: Store screenshots
+
+# Takes the phone screenshots for Google Play in the real Android app, on an
+# emulator, with made-up websites (tools/screenshots). Runs only when started by
+# hand (Actions tab > Store screenshots > Run workflow), on GitHub's standard
+# runner, which is free while the repo is public. Uses no secrets and uploads
+# nothing to Google: the pictures are kept with the run.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: screenshots-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: netcore/go.mod
+          cache-dependency-path: netcore/go.sum
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+      - name: Network engine for Android
+        run: tools/build_netcore.sh android
+      - name: Tor country files and built-in bridges
+        run: tools/fetch_tor_assets.sh --missing
+      - name: Take the screenshots
+        run: |
+          sudo chmod 666 /dev/kvm
+          sudo apt-get update -q && sudo apt-get install -qy dnsmasq-base microsocks
+          tools/screenshots/android.sh screenshots
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: google-play-screenshots
+          path: screenshots/*.png
+          if-no-files-found: ignore
+          retention-days: 30
