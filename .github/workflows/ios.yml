@@ -123,8 +123,9 @@ jobs:
     if: >-
       !cancelled() && needs.engine.result == 'success' &&
       (inputs.device == 'Mac' || inputs.device == 'all' && !inputs.archive)
-    # As above.
-    runs-on: xcode-27
+    # Not on xcode-27: the Mac app has no CTor and doesn't need it, and there it would
+    # stand in line with the phones.
+    runs-on: macos-26
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -106,7 +106,8 @@ jobs:
     name: Sign and upload (Mac)
     needs: mac
     if: ${{ !cancelled() && needs.mac.result == 'success' }}
-    runs-on: xcode-27
+    # The same Xcode as the Mac job in ios.yml.
+    runs-on: macos-26
     timeout-minutes: 30
     environment: testflight
     permissions:
