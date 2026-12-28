@@ -405,8 +405,7 @@ private fun EditPage(manager: TabManager, original: CountryProfile, isNew: Boole
         Button(
             enabled = problem == null,
             onClick = {
-                val profiles = manager.network.profiles
-                if (isNew) profiles.add(listOf(profile)) else profiles.update(profile)
+                manager.network.profiles.save(profile)
                 manager.applyNetworkChange()
                 onDone()
             },
@@ -416,8 +415,7 @@ private fun EditPage(manager: TabManager, original: CountryProfile, isNew: Boole
             enabled = problem == null && !testing,
             onClick = {
                 // Save first, since the engine tests what it is running.
-                val profiles = manager.network.profiles
-                if (isNew && profiles.profile(profile.id) == null) profiles.add(listOf(profile)) else profiles.update(profile)
+                manager.network.profiles.save(profile)
                 manager.applyNetworkChange()
                 testing = true
                 scope.launch {

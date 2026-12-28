@@ -1,0 +1,123 @@
+name: Tunnel tests
+
+# Country profiles, Tor and private DNS in the real apps, against test servers
+# that run inside the same job (netcore/lab_test.go). Runs only when started by
+# hand (Actions tab > Tunnel tests > Run workflow), on GitHub's standard
+# runners, which are free while the repo is public. Uses no secrets.
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: Tests to run, such as t06_leaks on Android or test06Leaks on iPhone (empty for all)
+        default: ""
+      app:
+        description: all, android, iphone, mac or windows
+        default: all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tunnels-${{ github.sha }}
+
+jobs:
+  android:
+    name: Android
+    if: ${{ inputs.app == 'all' || inputs.app == 'android' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: netcore/go.mod
+          cache-dependency-path: netcore/go.sum
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+      - name: Network engine for Android
+        run: tools/build_netcore.sh android
+      - name: Tor country files and built-in bridges
+        run: tools/fetch_tor_assets.sh --missing
+      - name: Tunnel tests on an emulator
+        env:
+          ONLY: ${{ inputs.only }}
+        run: |
+          sudo chmod 666 /dev/kvm
+          read -ra tests <<< "$ONLY"
+          tools/tunnels/android.sh ${tests[@]+"${tests[@]}"}
+
+  iphone:
+    name: iPhone
+    if: ${{ inputs.app == 'all' || inputs.app == 'iphone' }}
+    # Needs Xcode 27; see ios.yml.
+    runs-on: xcode-27
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: netcore/go.mod
+          cache-dependency-path: netcore/go.sum
+      - name: Network engine for iPhone
+        run: |
+          tools/build_netcore.sh ios
+          command -v xcodegen >/dev/null || brew install xcodegen
+      - name: Tor country files and built-in bridges
+        run: tools/fetch_tor_assets.sh --missing
+      - name: Tunnel tests on a simulator
+        env:
+          ONLY: ${{ inputs.only }}
+        run: |
+          read -ra tests <<< "$ONLY"
+          tools/tunnels/ios.sh ${tests[@]+"${tests[@]}"}
+
+  mac:
+    name: Mac
+    if: ${{ inputs.app == 'all' || inputs.app == 'mac' }}
+    # Needs Xcode 27; see ios.yml.
+    runs-on: xcode-27
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: netcore/go.mod
+          cache-dependency-path: netcore/go.sum
+      - name: Network engine for Mac
+        run: |
+          tools/build_netcore.sh ios
+          command -v xcodegen >/dev/null || brew install xcodegen
+      - name: Tor country files and built-in bridges
+        run: |
+          tools/fetch_tor_assets.sh --missing
+          tools/fetch_tor_mac.sh
+      - name: Tunnel tests in the Mac app
+        env:
+          ONLY: ${{ inputs.only }}
+        run: |
+          read -ra tests <<< "$ONLY"
+          tools/tunnels/mac.sh ${tests[@]+"${tests[@]}"}
+
+  windows:
+    name: Windows
+    if: ${{ inputs.app == 'all' || inputs.app == 'windows' }}
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: netcore/go.mod
+          cache-dependency-path: netcore/go.sum
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: windows/global.json
+      - name: Build the app
+        shell: pwsh
+        run: ./tools/build_windows.ps1 -SkipMsix -SkipTests
+      - name: Tunnel tests in the Windows app
+        shell: pwsh
+        run: ./tools/tunnels/windows.ps1

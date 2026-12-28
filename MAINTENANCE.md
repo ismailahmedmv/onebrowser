@@ -37,6 +37,10 @@ workflow):
 - **Windows build:** the app and its tests, and starts the zip and the Store package.
 - **Checks:** the network engine, its libraries' known security problems, the
   licence list and the page scripts.
+- **Tunnel tests:** country profiles, Tor, private DNS and leaks in the real apps,
+  against test servers that run in the same job. Run it after a change to the
+  network engine, the profiles or Tor. It uses the real Tor network a little, so
+  a slow day there can fail it.
 
 They sign nothing with the store keys and upload nothing to a store. What they
 print and the builds they keep can be read by anyone.

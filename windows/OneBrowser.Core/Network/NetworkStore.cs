@@ -124,6 +124,17 @@ public sealed record BridgeMode(string Key, string DisplayName)
 /// <summary>A private DNS service from the network engine's list.</summary>
 public sealed record DnsPreset(string Id, string Name, string Detail, string Url, IReadOnlyList<string> Bootstrap, bool NeedsId)
 {
+    /// <summary>
+    /// The service to use for a saved choice. Mullvad closed its public DNS in
+    /// November 2026 and points people to Quad9; its ad blocking one becomes AdGuard's.
+    /// </summary>
+    public static string Replacement(string id) => id switch
+    {
+        "mullvad" => "quad9",
+        "mullvad-adblock" => "adguard",
+        _ => id,
+    };
+
     public static IReadOnlyList<DnsPreset> ParseList(string? json)
     {
         if (string.IsNullOrEmpty(json)) return [];
@@ -170,6 +181,7 @@ public sealed class NetworkStore
         _sealer = sealer;
         _custom = LoadProfiles();
         Prefs = LoadPrefs();
+        Prefs.DnsPresetId = DnsPreset.Replacement(Prefs.DnsPresetId);
         // Never fall back to Direct because the profiles couldn't be read: pages stop instead.
         if (!ProfilesUnreadable && Profile(Prefs.DefaultProfileId) == null) Prefs.DefaultProfileId = CountryProfile.DirectId;
     }

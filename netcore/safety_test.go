@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -924,6 +925,50 @@ func TestStartRevivesDeadPort(t *testing.T) {
 	})
 }
 
+func TestClosingOneProfilesConnections(t *testing.T) {
+	tg := newTarget(t)
+	cfg := baseConfig()
+	sshPort, fp, _ := sshServer(t, nil)
+	cfg.Profiles = append(cfg.Profiles, Profile{ID: "ssh", Kind: KindSSH, Host: "127.0.0.1", Port: sshPort, Username: "alice", Password: "secret", SSHHostKey: fp})
+	x, port := startEngine(t, cfg, nil)
+	addr := tg.Listener.Addr().String()
+	direct, through := openTunnel(t, port, "direct", addr), openTunnel(t, port, "ssh", addr)
+	x.CloseProfileConnections("ssh")
+	x.CloseProfileConnections("nobody")
+	through.SetReadDeadline(time.Now().Add(3 * time.Second))
+	if _, err := through.Read(make([]byte, 1)); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Errorf("the profile's connection stayed open: %v", err)
+	}
+	direct.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+	if _, err := direct.Read(make([]byte, 1)); !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Errorf("another profile's connection was closed: %v", err)
+	}
+	openTunnel(t, port, "ssh", addr)
+}
+
+// An onion site can take Tor over 25 seconds to find, so Tor gets longer.
+func TestTorGetsLongerToConnect(t *testing.T) {
+	cfg := baseConfig()
+	cfg.AppProfile = "tor"
+	cfg.Profiles = append(cfg.Profiles, Profile{ID: "tor", Kind: KindTor})
+	cfg.Rules = append(cfg.Rules, Rule{Site: "ruled.test", ProfileID: "tor"})
+	x, _ := startEngine(t, cfg, nil)
+	for _, c := range []struct {
+		user, host string
+		want       time.Duration
+	}{
+		{"tor", "site.test", torDialTimeout},
+		{AppUser, "site.test", torDialTimeout},
+		{"direct", "ruled.test", torDialTimeout},
+		{"direct", "site.test", dialTimeout},
+		{"nobody", "site.test", dialTimeout},
+	} {
+		if got := x.e.patience(c.user, c.host); got != c.want {
+			t.Errorf("%s to %s: %v, want %v", c.user, c.host, got, c.want)
+		}
+	}
+}
+
 func TestApplyingTheSameConfigIsHarmless(t *testing.T) {
 	tg := newTarget(t)
 	var queries atomic.Int64
@@ -973,5 +1018,53 @@ func TestApplyingTheSameConfigIsHarmless(t *testing.T) {
 	}
 	if queries.Load() != asked || logins.Load() != 1 {
 		t.Errorf("%d more DNS lookups, %d SSH sign-ins", queries.Load()-asked, logins.Load())
+	}
+}
+
+// A connection that was still being made has the old way out too.
+func TestClosingAProfileWhileConnecting(t *testing.T) {
+	tg := newTarget(t)
+	cfg := baseConfig()
+	sshPort, fp, _ := sshServer(t, nil)
+	// Holds the SSH connection back until the profile was closed.
+	gate, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gate.Close()
+	connecting, closed := make(chan struct{}), make(chan struct{})
+	go func() {
+		c, err := gate.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		close(connecting)
+		<-closed
+		server, err := net.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(sshPort)))
+		if err != nil {
+			return
+		}
+		defer server.Close()
+		go io.Copy(server, c)
+		io.Copy(c, server)
+	}()
+	cfg.Profiles = append(cfg.Profiles, Profile{ID: "ssh", Kind: KindSSH, Host: "127.0.0.1", Port: gate.Addr().(*net.TCPAddr).Port, Username: "alice", Password: "secret", SSHHostKey: fp})
+	x, port := startEngine(t, cfg, nil)
+	go func() {
+		<-connecting
+		x.CloseProfileConnections("ssh")
+		close(closed)
+	}()
+	addr := tg.Listener.Addr().String()
+	early := openTunnel(t, port, "ssh", addr)
+	early.SetReadDeadline(time.Now().Add(3 * time.Second))
+	if _, err := early.Read(make([]byte, 1)); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Errorf("the connection being made stayed open: %v", err)
+	}
+	later := openTunnel(t, port, "ssh", addr)
+	later.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+	if _, err := later.Read(make([]byte, 1)); !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Errorf("a connection made afterwards was closed: %v", err)
 	}
 }

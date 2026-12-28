@@ -85,7 +85,9 @@ show how these behave:
   engine.
 - All: the new blockers with the full lists, and lists downloaded after the
   app is installed.
-- All: Tor bridges, and VLESS, SSH and account profiles against real servers.
+- All: account profiles (Webshare, NordVPN, PIA) with real accounts, and profiles
+  against a real server far away. "Tunnel tests" (MAINTENANCE.md) try every other
+  kind of profile, Tor and private DNS in the apps, against servers of their own.
 - iPhone, iPad and Mac: the new icon (`AppIcon.icon`).
 - iPhone and Android: the accessibility tests.
 - The release tools on a Mac: `tools/release/check.sh` and the store report.
@@ -108,13 +110,24 @@ Take a line out when someone has tried it, and say here if it failed.
 - obfs4 and meek Tor bridges don't work. The only library for them has GPL-3.0
   code, so it was taken out on 26 December 2026. An obfs4 choice saved in an
   older test build becomes Snowflake.
-- WebTunnel (built-in) works only if the Tor Project's built-in list has
-  WebTunnel bridges. If it has none, the app says so. Nobody has checked this
-  against the live list.
-- On iPhone, iPad and Mac, newer versions of WebKit may make some connections
-  outside a tab's proxy or Tor: looking up the names of linked sites ahead of
-  time (iOS 26.0), sign-in with passkeys that several sites share (iOS 18), and
-  WebTransport (iOS 26.4). Nobody has measured this yet.
+- WebTunnel (built-in) can't connect: on 27 December 2026 the Tor Project's
+  built-in list had only Snowflake bridges. A WebTunnel bridge of one's own
+  still works.
+- On Android, a page can name other sites to look up ahead of time
+  (`<link rel=dns-prefetch>`), and WebView asks the network's DNS for them, also
+  in a tab with a profile or Tor. The network sees the names, the sites see
+  nothing. WebView has no switch for it.
+- A site rule covers that site's own addresses only. What its page loads from
+  other addresses goes the tab's own way, so in a tab without a profile the
+  site can still learn the real address through one of those.
+- Android plays HLS video (most live streams) with its own player, outside
+  WebView's proxy. The app therefore refuses such video while any tab uses a
+  profile, so a site that offers nothing else shows no video. With only private
+  DNS on, that player still asks the network's DNS.
+- On iPhone, iPad and Mac, WebKit may ask about passkeys that several sites
+  share (iOS 18) outside a tab's proxy or Tor. Nobody has measured this. Looking
+  up names ahead of time and WebTransport, the other two suspects, stayed inside
+  the proxy on an iPhone simulator on 27 December 2026.
 - On Mac, an HTML file opens without the pictures and styles beside it: the App
   Sandbox lets the app read only the file the person opened.
 - `core/` is an early Rust skeleton that nothing uses.
@@ -124,7 +137,7 @@ Take a line out when someone has tried it, and say here if it failed.
 - Scriptlets, extended CSS and regular expression rules from the filter lists.
 - Skipping bounce trackers.
 - Choosing filter lists, and reporting a broken site.
-- Accounts for Mullvad and IVPN (Mullvad's DNS is there).
+- Accounts for Mullvad and IVPN.
 - Encrypted sync.
 - A browser engine of our own on Android (GeckoView or Chromium), and another
   engine for people in the EU on iPhone.
