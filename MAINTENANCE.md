@@ -27,11 +27,20 @@ In this repo every workflow starts by hand (Actions tab > the workflow > Run
 workflow):
 
 - **iPhone, iPad and Mac build:** builds the app, and runs its tests on an
-  iPhone simulator, an iPad simulator and the Mac.
+  iPhone simulator, an iPad simulator and the Mac. The Mac waits for the other two,
+  because GitHub's Macs are few and phones come first. A run of only the Mac
+  (device: Mac) can't see other runs, so start it when no iPhone run is waiting.
+  GitHub's Intel Macs are often free sooner: they build the network engine, and
+  with `intel` on also run the iPhone and iPad tests, on iOS 26. That's for a first
+  look. It's slower, and some screen tests run out of time there.
 - **Android build:** the app, unit tests, Android Lint, and UI tests on an emulator.
 - **Windows build:** the app and its tests, and starts the zip and the Store package.
 - **Checks:** the network engine, its libraries' known security problems, the
   licence list and the page scripts.
+- **Tunnel tests:** country profiles, Tor, private DNS and leaks in the real apps,
+  against test servers that run in the same job. Run it after a change to the
+  network engine, the profiles or Tor. It uses the real Tor network a little, so
+  a slow day there can fail it.
 
 They sign nothing with the store keys and upload nothing to a store. What they
 print and the builds they keep can be read by anyone.
@@ -58,9 +67,10 @@ That is all. No step waits for a person:
 
 1. It writes the version into every app and commits that to `main`.
 2. It runs **Checks**. If one fails, nothing is built.
-3. It builds and tests every app, side by side. The iPhone and iPad app goes to
+3. It builds and tests the phone apps, side by side. The iPhone and iPad app goes to
    TestFlight and the Android app to Google Play's internal testing, each as soon as
-   its own tests pass. The Windows app stays in its run as a package, because the
+   its own tests pass. When both have ended, the Windows app follows, also if one of
+   them failed. It stays in its run as a package, because the
    Microsoft Store has no testers' track that works before the first release.
 4. When everything passed, it puts the tag `v0.3.0` on the commit.
 
@@ -124,8 +134,13 @@ GitHub's builds are numbered from 101. If Apple says a build number was used
 when you upload from a Mac, raise `CURRENT_PROJECT_VERSION` in `ios/project.yml`
 above the number that TestFlight shows.
 
-If TestFlight says "Missing Compliance", open the build there and answer Apple's
-questions about encryption.
+Apple asks about encryption for every build. The app answers it:
+`ITSAppUsesNonExemptEncryption` is false in both `Info.plist` files, because it uses
+only standard encryption and isn't sold in France
+([Apple's table](https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption/)).
+Look at that answer again before adding France, or any encryption that isn't an
+international standard. US rules can also ask the owner for a short self-classification
+report once a year.
 
 ## Google Play testing
 

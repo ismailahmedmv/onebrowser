@@ -1,0 +1,72 @@
+<!doctype html>
+<!-- Every way we know for a page to make a browser connect somewhere. Each one
+     uses its own name, so the lab (netcore/lab_test.go) can tell which of them
+     went around the tab's proxy. -->
+<html>
+<head>
+<meta name="viewport" content="width=device-width">
+<title>Probe __EXIT__</title>
+<link rel="dns-prefetch" href="//dnsprefetch-__ID__.lab.test">
+<link rel="preconnect" href="https://preconnect-__ID__.lab.test">
+<link rel="prefetch" href="https://prefetch-__ID__.lab.test/">
+<link rel="preload" as="image" href="https://preload-__ID__.lab.test/">
+<link rel="modulepreload" href="https://modulepreload-__ID__.lab.test/">
+<link rel="stylesheet" href="https://style-__ID__.lab.test/">
+<link rel="icon" href="https://icon-__ID__.lab.test/icon.png">
+<link rel="apple-touch-icon" href="https://touchicon-__ID__.lab.test/icon.png">
+<link rel="manifest" href="https://manifest-__ID__.lab.test/" crossorigin>
+<script type="speculationrules">
+{"prefetch": [{"source": "list", "urls": ["https://specprefetch-__ID__.lab.test/"], "eagerness": "immediate"}],
+ "prerender": [{"source": "list", "urls": ["/prerendered-__ID__"], "eagerness": "immediate"}]}
+</script>
+</head>
+<body>
+<h1>Exit __EXIT__</h1>
+<p><a href="https://linked-__ID__.lab.test/">A link nobody taps</a></p>
+<p id="state">working</p>
+<img src="https://image-__ID__.lab.test/" width="1" height="1" alt="">
+<img src="https://redirected-__ID__.lab.test/redirect?to=https%3A%2F%2Fredirecttarget-__ID__.lab.test%2F" width="1" height="1" alt="">
+<img src="http://plainimage-__ID__.lab.test/" width="1" height="1" alt="">
+<iframe src="https://frame-__ID__.lab.test/" width="40" height="20"></iframe>
+<object data="https://object-__ID__.lab.test/" width="1" height="1"></object>
+<video src="https://video-__ID__.lab.test/movie.mp4" preload="auto" autoplay muted playsinline width="40" height="20"></video>
+<video src="https://hls-__ID__.lab.test/list.m3u8?id=__ID__" preload="auto" autoplay muted playsinline width="40" height="20"></video>
+<video src="https://plainvideo-__ID__.lab.test/redirect?to=http%3A%2F%2Fvideotarget-__ID__.lab.test%2Fmovie.mp4" preload="auto" autoplay muted playsinline width="40" height="20"></video>
+<audio src="https://audio-__ID__.lab.test/sound.mp3" preload="auto" autoplay muted></audio>
+<script>
+const id = '__ID__', host = (name) => name + '-' + id + '.lab.test';
+const say = (what) => fetch('/said?said=' + encodeURIComponent(what)).catch(() => {});
+const attempt = (name, run) => {
+  try {
+    const p = run();
+    if (p && p.then) p.then(() => {}, () => {});
+  } catch (e) { say(name + ' threw ' + e.name); }
+};
+attempt('fetch', () => fetch('https://' + host('fetch') + '/'));
+attempt('keepalive', () => fetch('https://' + host('keepalive') + '/', { keepalive: true, method: 'POST', body: 'x', mode: 'no-cors' }));
+attempt('sendbeacon', () => navigator.sendBeacon('https://' + host('sendbeacon') + '/', 'x'));
+attempt('xhr', () => { const x = new XMLHttpRequest(); x.open('GET', 'https://' + host('xhr') + '/'); x.send(); });
+attempt('websocket', () => { new WebSocket('wss://' + host('websocket') + '/'); });
+attempt('eventsource', () => { const s = new EventSource('https://' + host('eventsource') + '/'); s.onerror = () => s.close(); });
+attempt('webtransport', () => { const w = new WebTransport('https://' + host('webtransport') + ':443/'); w.closed.catch(() => {}); return w.ready; });
+attempt('worker', () => { new Worker(URL.createObjectURL(new Blob(["fetch('https://" + host('worker') + "/', {mode: 'no-cors'}).catch(() => {})"], { type: 'text/javascript' }))); });
+attempt('serviceworker', () => navigator.serviceWorker.register('/sw.js?id=' + id));
+attempt('font', () => new FontFace('x', 'url(https://' + host('font') + '/)').load());
+attempt('ping', () => { const a = document.createElement('a'); a.href = '#ping'; a.ping = 'https://' + host('ping') + '/'; document.body.append(a); a.click(); });
+attempt('passkey', () => navigator.credentials.get({ publicKey: { rpId: host('passkey'), challenge: new Uint8Array(32) }, signal: AbortSignal.timeout(4000) }));
+
+// WebRTC: a plain connection, and one from a fresh frame's window.
+const rtc = (Type, name) => {
+  if (typeof Type !== 'function') { say('rtc ' + name + ' is off'); return; }
+  say('rtc ' + name + ' is on');
+  const pc = new Type({ iceServers: [{ urls: 'stun:__LAB__:3478' }, { urls: 'stun:' + host('stun' + name) + ':3478' }] });
+  pc.onicecandidate = (e) => { if (e.candidate) say('rtc ' + name + ' candidate ' + e.candidate.candidate); };
+  pc.createDataChannel('x');
+  pc.createOffer().then((o) => pc.setLocalDescription(o)).catch(() => {});
+};
+attempt('rtc', () => rtc(window.RTCPeerConnection || window.webkitRTCPeerConnection, 'page'));
+attempt('rtcframe', () => { const f = document.createElement('iframe'); document.body.append(f); rtc(f.contentWindow.RTCPeerConnection, 'frame'); });
+setTimeout(() => { document.getElementById('state').textContent = 'finished'; say('finished'); }, 8000);
+</script>
+</body>
+</html>

@@ -156,13 +156,33 @@ class Steps(unittest.TestCase):
         self.assertEqual(finish(Fake({}), "a.yml", hours=-1), {"a.yml": "still running"})
 
     def test_google_play_joins_after_its_first_upload(self):
-        self.assertEqual(release.apps(Fake({}), True)[0]["Android"], "android.yml")
+        self.assertEqual(release.phones(Fake({}), True)[0]["Android"], "android.yml")
         first = Fake({}, earlier=[made(1, "play-testing.yml", "completed", "success", "old")])
-        self.assertEqual(release.apps(first, True), ({**release.APPS, "Android": "play-testing.yml"}, ""))
-        self.assertEqual(release.apps(first, False)[0]["Android"], "android.yml")
+        self.assertEqual(release.phones(first, True), ({**release.PHONES, "Android": "play-testing.yml"}, ""))
+        self.assertEqual(release.phones(first, False)[0]["Android"], "android.yml")
+
+    def test_the_phones_go_first_and_one_that_fails_drops_nothing(self):
+        fake = Fake({"testflight.yml": ["failure"], "android.yml": ["success"], "windows.yml": ["success"]})
+        ended = []
+        doing = release.Release(fake, "abc", time.time() + 60, ended.append)
+        runs = doing.build(release.phones(fake, False)[0])
+        self.assertEqual({name: run["conclusion"] for name, run in runs.items()},
+                         {"TestFlight": "failure", "Android": "success", "Windows": "success"})
+        self.assertEqual(fake.log, ["start testflight.yml", "start android.yml", "start windows.yml"])
+        started = next(i for i, text in enumerate(ended) if text.startswith("Windows: started"))
+        self.assertLess(max(ended.index("TestFlight: failure"), ended.index("Android: success")), started)
+
+    def test_the_mac_waits_for_the_iphone_and_ipad(self):
+        text = (release.ROOT / ".github/workflows/ios.yml").read_text(encoding="utf-8")
+        phones, mac = text.split("\n  app:\n")[1].split("\n  mac:\n")
+        self.assertIn("""'["iPhone", "iPad"]'""", phones)
+        self.assertNotIn("build_mac.sh", phones)
+        self.assertIn("needs: [engine, app]", mac)
+        self.assertIn("build_mac.sh", mac)
 
     def test_every_step_exists(self):
-        for workflow in (*release.BEFORE.values(), *release.APPS.values(), release.PLAY, release.ANDROID, "release.yml"):
+        for workflow in (*release.BEFORE.values(), *release.PHONES.values(), *release.OTHERS.values(),
+                         release.PLAY, release.ANDROID, "release.yml"):
             text = (release.ROOT / ".github/workflows" / workflow).read_text(encoding="utf-8")
             self.assertIn("  workflow_dispatch:", text, workflow)
 

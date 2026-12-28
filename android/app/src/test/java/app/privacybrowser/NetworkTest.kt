@@ -13,6 +13,7 @@ import app.privacybrowser.network.GroupColour
 import app.privacybrowser.network.NoBridges
 import app.privacybrowser.network.TabGroup
 import app.privacybrowser.network.TorAssets
+import app.privacybrowser.network.TorManager
 import app.privacybrowser.network.ProfileKind
 import app.privacybrowser.network.Sealer
 import app.privacybrowser.network.SiteRule
@@ -81,6 +82,16 @@ class CountryProfilesTest {
         assertEquals(p, again.profile(p.id))
         assertEquals(p.id, again.defaultProfileId)
         assertEquals("🇬🇧", again.profile(p.id)!!.flag)
+    }
+
+    @Test fun aServerTestedBeforeItIsSavedIsKeptOnce() {
+        val p = socks()
+        store.save(p)
+        store.save(p.copyWith { put("name", "Renamed") })
+        assertEquals(listOf("Renamed"), store.profiles.filter { it.id == p.id }.map { it.name })
+        // The engine turns down a list that has the same id twice, and then no page loads.
+        val sent = JSONObject(store.engineConfig("tok", 0, presets, p.id)).getJSONArray("profiles")
+        assertEquals(1, (0 until sent.length()).count { sent.getJSONObject(it).getString("id") == p.id })
     }
 
     @Test fun unreadableProfilesStopEverythingUntilADefaultIsChosen() {
@@ -310,6 +321,18 @@ class CountryProfilesTest {
         store.deleteGroup(g.id)
         assertTrue(store.groups.isEmpty())
         assertFalse(JSONObject(store.engineConfig("tok", 0, presets, null)).has("aliases"))
+    }
+
+    @Test fun aClosedDnsServiceIsReplaced() {
+        store.dnsPresetId = "mullvad"
+        assertEquals("quad9", CountryProfiles(context, PlainSealer(), "test_network").dnsPresetId)
+        store.dnsPresetId = "mullvad-adblock"
+        assertEquals("adguard", CountryProfiles(context, PlainSealer(), "test_network").dnsPresetId)
+    }
+
+    /** jtorctl cuts each line at its space and fails on one without. */
+    @Test fun torSettingsWithoutAValueKeepTheirSpace() {
+        assertEquals(listOf("ExitNodes ", "UseBridges 0"), TorManager.confLines(listOf("ExitNodes" to "", "UseBridges" to "0")))
     }
 
     @Test fun flags() {
