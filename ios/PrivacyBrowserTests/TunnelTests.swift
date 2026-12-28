@@ -263,11 +263,11 @@ final class TunnelTests: XCTestCase {
         await checkOnlyThrough(through, after: start, "-ruledgroup.lab.test", "A site with a rule in a tab group")
 
         start = await now()
-        profiles.setRule(site: "probe-ruledgroup.lab.test", profileID: nil)
+        profiles.rules = []
         store.applyNetworkChange()
         try await Task.sleep(for: .seconds(5))
         let direct = await events(after: start).contains { ($0.host ?? "").contains("ruledgroup") && $0.exit == "direct" }
-        await check(!direct && grouped.loadError != nil, "Without its rule, the page doesn't load again with the real address")
+        await check(!direct && grouped.loadError != nil, "Without the rules, the page doesn't load again with the real address")
     }
 
     func test07ServerStops() async throws {

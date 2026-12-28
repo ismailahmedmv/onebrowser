@@ -425,9 +425,11 @@ class TunnelUiTest {
         )
         for ((id, way) in ways) {
             checkVisit("direct", "from-$id-start.lab.test", "Before $id")
+            // The lab sees the page before the tab shows it, and a script would run in the one before.
+            waitFor(10) { !onTab { it.isLoading } && onTab { it.pageUrl }?.contains("from-$id") == true }
             start = now()
             script(way)
-            waitFor(20) { sawPage("gate-$id.lab.test", start) != null }
+            if (!waitFor(20) { sawPage("gate-$id.lab.test", start) != null }) say("      $id: at ${onTab { "${it.url}, rule ${it.ruleId}, ${it.loadError}" }}")
             check(sawPage("gate-$id.lab.test", start)?.exit == through && onTab { it.ruleId } != null, "$id: the tab moves to the rule's profile")
             checkOnlyThrough(through, start, "gate-$id.lab.test", id)
         }
@@ -443,9 +445,9 @@ class TunnelUiTest {
         start = openProbe("ruledgroup", through)
         checkOnlyThrough(through, start, "-ruledgroup.lab.test", "A site with a rule in a tab group")
 
-        // The rule goes while its page is open.
+        // The last rule for the profile goes while its page is open.
         start = now()
-        setRule("probe-ruledgroup.lab.test", null)
+        manager.network.profiles.rules.map { it.site }.forEach { setRule(it, null) }
         Thread.sleep(5000)
         check(events(start).none { "ruledgroup" in it.host && it.exit == "direct" }, "The page doesn't load again with the real address by itself")
         check(onTab { it.loadError }?.contains("your own address") == true, "The tab says why: ${onTab { it.loadError }}")
