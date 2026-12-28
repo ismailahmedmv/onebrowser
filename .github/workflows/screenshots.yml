@@ -7,8 +7,6 @@ name: Store screenshots
 # nothing to Google: the pictures are kept with the run.
 on:
   workflow_dispatch:
-  push: # TEMPORARY, removed before merging
-    branches: [store-screenshots]
 
 permissions:
   contents: read
@@ -48,7 +46,3 @@ jobs:
           path: screenshots/*.png
           if-no-files-found: ignore
           retention-days: 30
-      - name: TEMPORARY, pictures in the log
-        if: ${{ !cancelled() }}
-        run: |
-          for f in screenshots/*.png; do echo "PIC-START $(basename "$f") $(sha256sum "$f" | cut -c1-64)"; base64 -w 20000 "$f" | sed 's/^/PIC /'; echo PIC-END; done
