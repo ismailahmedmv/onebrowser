@@ -135,7 +135,9 @@
     hidden = document.createElement('style');
     hidden.textContent = boxes.join(',') + '{display:none!important}' +
       'html.ot-sdk-overflow-hidden,body.ot-sdk-overflow-hidden,html.didomi-popup-open,body.didomi-popup-open,' +
-      'body.qc-cmp-ui-showing,html.sp-message-open,body.cmpbox-overflow,body:has(tb-banner-wrapper){overflow:auto!important;position:static!important}';
+      'body.qc-cmp-ui-showing,html.sp-message-open,body.cmpbox-overflow{overflow:auto!important;position:static!important}' +
+      // On its own: an older web view that doesn't know :has skips the whole rule.
+      'body:has(tb-banner-wrapper){overflow:auto!important}';
     (document.head || document.documentElement).appendChild(hidden);
   };
 
