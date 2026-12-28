@@ -104,7 +104,7 @@ struct BrowserCommands: Commands {
         CommandMenu("History") {
             Button("Back") { tab?.goBack() }
                 .keyboardShortcut("[")
-                .disabled(tab?.canGoBack != true)
+                .disabled(tab?.canGoBack != true && tab?.isReader != true)
             Button("Forward") { tab?.goForward() }
                 .keyboardShortcut("]")
                 .disabled(tab?.canGoForward != true)
