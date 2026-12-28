@@ -405,6 +405,88 @@ final class TabStoreTests: XCTestCase {
         XCTAssertEqual(tab.profileID, "direct")
     }
 
+    /// The whole tab moves, so nothing on the page goes another way.
+    func testASiteRuleMovesTheTabAndBackReturns() async throws {
+        let store = makeStore()
+        let uk = BrowsingProfile(name: "UK", kind: .socks5, host: "uk.example", port: 1080)
+        store.network.profiles.add([uk])
+        store.network.profiles.setRule(site: "ruled.example", profileID: uk.id)
+        store.applyNetworkChange()
+        let tab = store.newTab()
+        let own = tab.webView.configuration.websiteDataStore
+        tab.load(URL(string: "https://www.ruled.example/")!)
+        XCTAssertEqual(tab.profile.name, "UK")
+        XCTAssertEqual(tab.profileID, "direct", "the tab's own choice stays")
+        XCTAssertEqual(tab.webView.configuration.websiteDataStore.identifier, NetworkEngine.storeIdentifier(for: uk.id))
+        XCTAssertEqual(tab.savedTab().ruleProfileID, uk.id)
+        tab.load(URL(string: "https://other.example/")!)
+        XCTAssertEqual(tab.profile.id, "direct")
+        XCTAssertTrue(tab.webView.configuration.websiteDataStore === own)
+    }
+
+    func testPrivateAndGroupTabsKeepTheirCookiesOnASiteRule() {
+        let store = makeStore()
+        let uk = BrowsingProfile(name: "UK", kind: .socks5, host: "uk.example", port: 1080)
+        store.network.profiles.add([uk])
+        store.network.profiles.setRule(site: "ruled.example", profileID: uk.id)
+        store.applyNetworkChange()
+        let ruled = URL(string: "https://ruled.example/")!, other = URL(string: "https://other.example/")!
+        let tab = store.newTab(isPrivate: true)
+        let own = tab.webView.configuration.websiteDataStore
+        tab.load(ruled)
+        let moved = tab.webView.configuration.websiteDataStore
+        XCTAssertFalse(moved.isPersistent)
+        XCTAssertFalse(moved === own)
+        XCTAssertEqual(moved.proxyConfigurations.count, 1)
+        tab.load(other)
+        XCTAssertTrue(tab.webView.configuration.websiteDataStore === own)
+        tab.load(ruled)
+        XCTAssertTrue(tab.webView.configuration.websiteDataStore === moved)
+
+        let group = store.createGroup(name: "Shop", colour: .teal, profileID: nil)
+        let grouped = store.selected!
+        grouped.load(ruled)
+        let id = grouped.webView.configuration.websiteDataStore.identifier
+        XCTAssertNotNil(id)
+        XCTAssertNotEqual(id, group.id)
+        XCTAssertNotEqual(id, NetworkEngine.storeIdentifier(for: uk.id))
+        XCTAssertEqual(grouped.profile.name, "UK")
+    }
+
+    func testAPageDoesNotReloadWhenItsSiteRuleIsGone() {
+        let store = makeStore()
+        let uk = BrowsingProfile(name: "UK", kind: .socks5, host: "uk.example", port: 1080)
+        store.network.profiles.add([uk])
+        store.network.profiles.setRule(site: "ruled.example", profileID: uk.id)
+        let tab = store.newTab()
+        tab.restore(from: SavedTab(url: URL(string: "https://ruled.example/")!, title: "", profileID: "direct"))
+        XCTAssertEqual(tab.profile.name, "UK", "a tab saved before the rule gets it")
+        store.network.profiles.delete(id: uk.id)
+        store.applyNetworkChange()
+        XCTAssertEqual(tab.profile.id, "direct")
+        XCTAssertTrue(tab.lostProfile)
+        XCTAssertFalse(tab.webView.isLoading)
+    }
+
+    func testWhereASiteRulePutsATab() {
+        let profiles = makeStore().network.profiles
+        let uk = BrowsingProfile(name: "UK", kind: .socks5, host: "uk.example", port: 1080)
+        profiles.add([uk])
+        profiles.setRule(site: "bbc.co.uk", profileID: uk.id)
+        profiles.setRule(site: "bank.example", profileID: "direct")
+        func after(_ host: String?, _ current: String? = nil, own: String = "direct", stays: Bool = false) -> String? {
+            profiles.ruleAfter(host: host, current: current, own: own, stays: stays)
+        }
+        XCTAssertEqual(after("www.bbc.co.uk"), uk.id)
+        XCTAssertNil(after("bbc.co.uk", own: uk.id), "the tab is on it already")
+        XCTAssertNil(after("bank.example", own: "tor"), "the rest of the page keeps its protection")
+        // The page leads away: it stays. The person does: it doesn't.
+        XCTAssertEqual(after("login.example", uk.id, stays: true), uk.id)
+        XCTAssertNil(after("login.example", uk.id))
+        profiles.setRule(site: "bbc.co.uk", profileID: nil)
+        XCTAssertNil(after("login.example", uk.id, stays: true), "its rule is gone")
+    }
+
     /// The page a Tor or proxy tab was on must not load again on its own over
     /// another route when the profile goes away.
     func testAPageDoesNotReloadWhenItsProfileIsGone() {

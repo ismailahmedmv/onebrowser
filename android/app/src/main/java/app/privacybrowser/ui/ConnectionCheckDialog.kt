@@ -25,7 +25,7 @@ import java.util.Locale
 @Composable
 fun ConnectionCheckDialog(manager: TabManager, tab: BrowserTab, onDismiss: () -> Unit) {
     val network = manager.network
-    val profile = network.effectiveProfile(tab.countryId, tab.groupId)
+    val profile = manager.routeOf(tab)
     var result by remember { mutableStateOf<NetworkEngine.TestResult?>(null) }
     var run by remember { mutableStateOf(0) }
     LaunchedEffect(run) {
@@ -48,7 +48,7 @@ fun ConnectionCheckDialog(manager: TabManager, tab: BrowserTab, onDismiss: () ->
                     else -> Text(r.error ?: "The check didn't finish.", color = MaterialTheme.colorScheme.error)
                 }
                 Text("WebRTC: " + when {
-                    !network.mayUseProxy(tab.countryId, tab.groupId) -> "on (Direct)"
+                    !network.mayUseProxy(tab.countryId, tab.groupId, ruleId = tab.ruleId) -> "on (Direct)"
                     tab.scriptsOffForLeak -> "off (JavaScript is off in this tab)"
                     else -> "off in this tab"
                 })
@@ -60,7 +60,7 @@ fun ConnectionCheckDialog(manager: TabManager, tab: BrowserTab, onDismiss: () ->
                 Text("Cookies and storage: " + when {
                     tab.isPrivate -> "thrown away when the tab closes"
                     tab.groupId != null -> "kept for this group only"
-                    tab.countryId != null -> "kept for this country only"
+                    tab.countryId != null || tab.ruleId != null -> "kept for this country only"
                     else -> "normal"
                 })
                 Text(

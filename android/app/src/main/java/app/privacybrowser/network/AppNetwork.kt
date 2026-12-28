@@ -21,15 +21,15 @@ class AppNetwork(
     private val fetchBridges: (Int?) -> String = { torPort ->
         if (torPort == null) onecore.Onecore.builtinBridges() else onecore.Onecore.builtinBridgesThroughTor(torPort.toLong())
     },
-) {
     /**
      * True when each country profile gets its own WebView profile (cookies,
      * storage and proxy sign-in). Without it every tab shares one sign-in, so
-     * tabs follow the default profile and per-tab choices are hidden.
+     * tabs follow the default profile and per-tab choices are hidden, and a
+     * site rule covers only the site's own addresses.
      * Tabs without their own country sign in as "app", the default profile.
      */
-    val perTabProfiles: Boolean = runCatching { WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) }.getOrDefault(false)
-
+    val perTabProfiles: Boolean = runCatching { WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) }.getOrDefault(false),
+) {
     init {
         tor.onSocksPortChange = {
             apply()
@@ -51,13 +51,13 @@ class AppNetwork(
         tor.apply(profiles.torEnabled, profiles.torExitCountry, ::bridgeLines)
     }
 
-    /** The user name a tab signs in to the engine with. */
-    fun proxyUser(countryId: String?, groupId: String? = null): String =
-        profiles.group(groupId)?.engineUser ?: countryId(countryId) ?: NetworkEngine.APP_USER
+    /** The user name a tab signs in to the engine with. [ruleId] as in [ruleAfter]. */
+    fun proxyUser(countryId: String?, groupId: String? = null, ruleId: String? = null): String =
+        ruleId ?: profiles.group(groupId)?.engineUser ?: countryId(countryId) ?: NetworkEngine.APP_USER
 
-    /** The profile a tab goes out through: its group's, its own, or the default. */
-    fun effectiveProfile(countryId: String?, groupId: String?): CountryProfile =
-        profiles.group(groupId)?.let(profiles::profileFor) ?: effectiveProfile(countryId)
+    /** The profile a tab goes out through: a site rule's, its group's, its own, or the default. */
+    fun effectiveProfile(countryId: String?, groupId: String?, ruleId: String? = null): CountryProfile =
+        profiles.profile(ruleId) ?: profiles.group(groupId)?.let(profiles::profileFor) ?: effectiveProfile(countryId)
 
     /** The tab's own country profile if it still exists and tabs can have one. */
     fun countryId(wanted: String?): String? =
@@ -68,13 +68,31 @@ class AppNetwork(
         profiles.profile(countryId(countryId)) ?: profiles.defaultProfile
 
     /**
+     * The profile a site rule puts a tab on when it opens a page on [host],
+     * or null if the tab goes its own way. The whole page goes through it,
+     * not only what comes from the site itself, so nothing on the page sees
+     * the real address. [current] is what the tab is on now by a rule. With
+     * [stays] it keeps that on sites without a rule: while the page itself
+     * leads there (a sign-in, a payment, a redirect), not the person.
+     * A rule to Direct covers the site's own addresses only, as the engine
+     * does by itself: the rest of the page would lose its protection.
+     */
+    fun ruleAfter(host: String?, current: String?, countryId: String?, groupId: String?, stays: Boolean): String? {
+        if (!perTabProfiles) return null
+        if (profiles.unreadable) return current
+        val rule = profiles.ruleProfile(host)?.takeIf { it.usesProxy }
+        if (rule != null) return rule.id.takeIf { it != effectiveProfile(countryId, groupId).id }
+        return current?.takeIf { stays && profiles.profile(it) != null && profiles.rules.any { r -> r.profileId == it } }
+    }
+
+    /**
      * True when a tab with this choice can send pages through a proxy, server
      * or Tor: all of them, by its own profile, or the sites that a site rule
      * sends there, which the engine puts first. With [sites], only the rules
      * for those sites count.
      */
-    fun mayUseProxy(countryId: String?, groupId: String?, sites: List<String>? = null): Boolean =
-        effectiveProfile(countryId, groupId).usesProxy || profiles.rules.any { rule ->
+    fun mayUseProxy(countryId: String?, groupId: String?, sites: List<String>? = null, ruleId: String? = null): Boolean =
+        effectiveProfile(countryId, groupId, ruleId).usesProxy || profiles.rules.any { rule ->
             profiles.profile(rule.profileId)?.usesProxy == true && (sites == null || sites.any(rule::covers))
         }
 

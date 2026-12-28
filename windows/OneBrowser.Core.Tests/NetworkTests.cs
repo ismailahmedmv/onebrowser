@@ -76,6 +76,44 @@ public sealed class NetworkStoreTests
     }
 
     [TestMethod]
+    public void ASiteRuleMovesTheWholeTab()
+    {
+        var folder = NewFolder();
+        var store = new NetworkStore(folder, new XorSealer());
+        var nl = CountryProfile.New(ProfileKind.Socks5, "NL", "nl.example", 1080);
+        var uk = CountryProfile.New(ProfileKind.Socks5, "UK", "uk.example", 1080);
+        store.Add([nl, uk]);
+        store.AddGroup(new TabGroup("g1", "Shopping"));
+        var net = new AppNetwork(store, folder);
+        string? After(string? host, string? current = null, string? country = null, string? group = null, bool stays = false) =>
+            net.RuleAfter(host, current, country, group, stays);
+
+        Assert.IsNull(After("bbc.co.uk"));
+        store.SetRule("bbc.co.uk", uk.Id);
+        store.SetRule("bank.example", CountryProfile.DirectId);
+        Assert.AreEqual(uk.Id, After("WWW.bbc.co.uk."));
+        Assert.IsNull(After("notbbc.co.uk"));
+        Assert.AreEqual(uk.Id, After("bbc.co.uk", country: nl.Id));
+        Assert.IsNull(After("bbc.co.uk", country: uk.Id), "the tab is on it already");
+        Assert.IsNull(After("bank.example", country: nl.Id), "the rest of the page keeps its protection");
+        // The page leads away: it stays. The person does: it doesn't.
+        Assert.AreEqual(uk.Id, After("login.example", uk.Id, stays: true));
+        Assert.IsNull(After("login.example", uk.Id));
+
+        Assert.AreEqual(uk.Id, net.UserFor(null, null, uk.Id));
+        var ofGroup = net.UserFor(null, "g1", uk.Id);
+        Assert.AreNotEqual(uk.Id, ofGroup, "a group keeps its cookies to itself");
+        Assert.AreEqual("UK", net.EffectiveProfile(null, "g1", uk.Id).Name);
+        var config = JsonNode.Parse(store.EngineConfig("0123456789abcdef0123", 0, [], null))!.AsObject();
+        Assert.AreEqual(uk.Id, (string?)config["aliases"]![ofGroup]);
+
+        // Tor that is off still counts, so its site doesn't open another way.
+        store.SetRule("bbc.co.uk", CountryProfile.TorId);
+        Assert.AreEqual(CountryProfile.TorId, After("bbc.co.uk"));
+        Assert.IsNull(After("login.example", uk.Id, stays: true), "its rule is gone");
+    }
+
+    [TestMethod]
     public void TurningTorOffKeepsTorTabsOnTor()
     {
         var folder = NewFolder();

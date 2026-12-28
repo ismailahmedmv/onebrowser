@@ -193,7 +193,7 @@ internal static class NetworkDialog
 
         // Site rules
         panel.Children.Add(Ui.Heading("Sites that always use a profile"));
-        panel.Children.Add(Ui.Note("For example, always reach your bank directly, or a streaming site through one country."));
+        panel.Children.Add(Ui.Note("For example, always reach your bank directly, or a streaming site through one country. With a server or Tor, everything the site's pages load goes the same way, and the site opens with that profile's own cookies, so you may have to sign in to it again."));
         var rules = new StackPanel { Spacing = 4 };
         panel.Children.Add(rules);
         void FillRules()

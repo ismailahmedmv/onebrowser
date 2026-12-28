@@ -171,7 +171,7 @@ private fun BrowserScreen(
     onShowLibrary: () -> Unit,
 ) {
     val snackbar = remember { SnackbarHostState() }
-    BackHandler(enabled = tab.canGoBack) { tab.webView.goBack() }
+    BackHandler(enabled = tab.canGoBack) { manager.goBack(tab) }
     BackHandler(enabled = tab.findText != null) { manager.endFind(tab) }
 
     // After a page loads, say how much was blocked, like the mockup.
@@ -340,7 +340,7 @@ private fun AddressPill(
                 }
             }
         }
-        val route = manager.network.effectiveProfile(tab.countryId, tab.groupId)
+        val route = manager.routeOf(tab)
         if (!focused && route.usesProxy) {
             // The country this tab goes out through.
             Text(route.flag, fontSize = 15.sp, modifier = Modifier.semantics { contentDescription = "Country ${route.name}" })
@@ -469,7 +469,7 @@ private fun OverflowMenu(manager: TabManager, tab: BrowserTab, onShowSettings: (
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             Row(Modifier.padding(horizontal = 8.dp)) {
-                IconButton(onClick = { tab.webView.goBack(); expanded = false }, enabled = tab.canGoBack) {
+                IconButton(onClick = { manager.goBack(tab); expanded = false }, enabled = tab.canGoBack) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                 }
                 IconButton(onClick = { tab.webView.goForward(); expanded = false }, enabled = tab.canGoForward) {
@@ -519,7 +519,7 @@ private fun OverflowMenu(manager: TabManager, tab: BrowserTab, onShowSettings: (
             )
             if (manager.network.perTabProfiles) {
                 val group = manager.network.profiles.group(tab.groupId)
-                val profile = manager.network.effectiveProfile(tab.countryId, tab.groupId)
+                val profile = manager.routeOf(tab)
                 DropdownMenuItem(
                     // A group's tabs share one country, so this edits the group.
                     text = { Text("${group?.name ?: "Country"}: ${profile.flag} ${profile.name}") },

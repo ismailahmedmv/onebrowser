@@ -210,6 +210,66 @@ final class TunnelTests: XCTestCase {
         await checkOnlyThrough("lab-socks5", after: start, "-private.lab.test", "Every kind of request in a private tab")
     }
 
+    /// A site with a rule takes its whole page along, however the tab got there.
+    func test12ASiteRuleCoversThePage() async throws {
+        let own = try await add("lab-tcp-reality"), through = "lab-tcp-reality"
+        for site in ["probe-ruled", "probe-ruledprivate", "probe-ruledgroup", "gate-ruledjs", "gate-ruledform", "gate-ruledto"] {
+            profiles.setRule(site: "\(site).lab.test", profileID: own.id)
+        }
+        store.applyNetworkChange()
+        let tab = self.tab(nil)
+        await checkVisit(tab, "direct", "first.lab.test", "A tab without a profile")
+        var start = await openProbe(tab, "ruled", through)
+        await checkOnlyThrough(through, after: start, "-ruled.lab.test", "Every kind of request of a site with a rule")
+
+        start = await now()
+        tab.webView.evaluateJavaScript("location.href = 'https://signin-ruled.lab.test/'")
+        _ = await waitFor(20) { await self.page("signin-ruled.lab.test", after: start) != nil }
+        let signin = await page("signin-ruled.lab.test", after: start)
+        await check(signin?.exit == through, "The page sends the tab to a sign-in, which stays on the rule's profile")
+        await checkOnlyThrough(through, after: start, "-ruled.lab.test", "The sign-in")
+
+        for _ in 0..<6 where tab.url?.host() != "first.lab.test" {
+            tab.goBack()
+            try await Task.sleep(for: .seconds(3))
+        }
+        await check(tab.url?.host() == "first.lab.test" && tab.ruleProfileID == nil, "Back goes to the page before the rule: \(tab.url?.absoluteString ?? "none")")
+
+        let ways = [
+            ("ruledjs", "location.href = 'https://gate-ruledjs.lab.test/'"),
+            ("ruledform", "const f = document.createElement('form'); f.method = 'post'; f.action = 'https://gate-ruledform.lab.test/'; document.documentElement.append(f); f.submit()"),
+            ("ruledto", "location.href = 'https://hop.lab.test/redirect?to=' + encodeURIComponent('https://gate-ruledto.lab.test/')"),
+        ]
+        for (id, way) in ways {
+            await checkVisit(tab, "direct", "from-\(id)-start.lab.test", "Before \(id)")
+            try await Task.sleep(for: .seconds(1))
+            start = await now()
+            tab.webView.evaluateJavaScript(way)
+            _ = await waitFor(20) { await self.page("gate-\(id).lab.test", after: start) != nil }
+            let seen = await page("gate-\(id).lab.test", after: start)
+            await check(seen?.exit == through && tab.ruleProfileID == own.id, "\(id): the tab moves to the rule's profile")
+            await checkOnlyThrough(through, after: start, "gate-\(id).lab.test", id)
+        }
+
+        let hidden = self.tab(nil, isPrivate: true)
+        start = await openProbe(hidden, "ruledprivate", through)
+        await checkOnlyThrough(through, after: start, "-ruledprivate.lab.test", "A site with a rule in a private tab")
+        await checkVisit(hidden, "direct", "private-end.lab.test", "The private tab, back on its own way")
+
+        store.createGroup(name: "Shop", colour: .teal, profileID: nil)
+        let grouped = store.selected!
+        show(grouped)
+        start = await openProbe(grouped, "ruledgroup", through)
+        await checkOnlyThrough(through, after: start, "-ruledgroup.lab.test", "A site with a rule in a tab group")
+
+        start = await now()
+        profiles.setRule(site: "probe-ruledgroup.lab.test", profileID: nil)
+        store.applyNetworkChange()
+        try await Task.sleep(for: .seconds(5))
+        let direct = await events(after: start).contains { ($0.host ?? "").contains("ruledgroup") && $0.exit == "direct" }
+        await check(!direct && grouped.loadError != nil, "Without its rule, the page doesn't load again with the real address")
+    }
+
     func test07ServerStops() async throws {
         for name in ["lab-socks5", "lab-ws-tls", "lab-https"] {
             let tab = self.tab(try await add(name))

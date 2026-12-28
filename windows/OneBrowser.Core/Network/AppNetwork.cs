@@ -254,20 +254,43 @@ public sealed class AppNetwork
     /// The sign-in name for a tab: its group's, else its own country
     /// profile's if that still exists, else "app" (the default profile).
     /// </summary>
-    public string UserFor(string? countryId, string? groupId)
+    public string UserFor(string? countryId, string? groupId, string? ruleId = null)
     {
         var group = Store.Group(groupId);
+        if (ruleId != null) return group?.RuleUser(ruleId) ?? ruleId;
         if (group != null) return group.EngineUser;
         if (countryId != null && Store.Profile(countryId) != null) return countryId;
         return EngineUsers.App;
     }
 
     /// <summary>The profile a tab goes out through, for its label.</summary>
-    public CountryProfile EffectiveProfile(string? countryId, string? groupId)
+    public CountryProfile EffectiveProfile(string? countryId, string? groupId, string? ruleId = null)
     {
+        if (Store.RuleTarget(ruleId) is { } rule) return rule;
         var group = Store.Group(groupId);
         if (group != null) return Store.ProfileFor(group);
         return Store.Profile(countryId) ?? Store.DefaultProfile;
+    }
+
+    /// <summary>
+    /// The profile a site rule puts a tab on when it opens a page on
+    /// <paramref name="host"/>, or null if the tab goes its own way. The whole
+    /// page goes through it, not only what comes from the site itself, so
+    /// nothing on the page sees the real address.
+    /// A rule to Direct covers the site's own addresses only, as the engine
+    /// does by itself: the rest of the page would lose its protection.
+    /// </summary>
+    /// <param name="current">What the tab is on now by a rule.</param>
+    /// <param name="stays">
+    /// Keep that on sites without a rule: while the page itself leads there (a
+    /// sign-in, a payment, a redirect), not the person.
+    /// </param>
+    public string? RuleAfter(string? host, string? current, string? countryId, string? groupId, bool stays)
+    {
+        if (Store.ProfilesUnreadable) return current;
+        if (Store.RuleProfile(host) is { } rule && rule.Kind != ProfileKind.Direct)
+            return rule.Id == EffectiveProfile(countryId, groupId).Id ? null : rule.Id;
+        return stays && Store.RuleTarget(current) != null && Store.Prefs.Rules.Any(r => r.ProfileId == current) ? current : null;
     }
 
     /// <summary>The local port for a sign-in name; the same as last launch when it's free.</summary>

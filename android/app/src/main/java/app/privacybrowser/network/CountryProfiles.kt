@@ -366,6 +366,10 @@ class CountryProfiles(context: Context, private val sealer: Sealer = KeystoreSea
         setRules(next.sortedBy { it.site })
     }
 
+    /** The profile a site always uses, if it has a rule. The first rule wins, as in the engine (pickRoute). */
+    fun ruleProfile(host: String?): CountryProfile? =
+        host?.let { h -> rules.firstNotNullOfOrNull { rule -> if (rule.covers(h)) profile(rule.profileId) else null } }
+
     fun wantsDesktop(host: String?): Boolean {
         val site = host?.let(Site::normalized) ?: return false
         return desktopState.any { site == it || site.endsWith(".$it") }

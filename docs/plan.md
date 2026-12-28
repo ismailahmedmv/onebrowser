@@ -115,9 +115,23 @@ Take a line out when someone has tried it, and say here if it failed.
   (`<link rel=dns-prefetch>`), and WebView asks the network's DNS for them, also
   in a tab with a profile or Tor. The network sees the names, the sites see
   nothing. WebView has no switch for it.
-- A site rule covers that site's own addresses only. What its page loads from
-  other addresses goes the tab's own way, so in a tab without a profile the
-  site can still learn the real address through one of those.
+- A site rule to a server or Tor moves the whole tab, so everything the site's
+  page loads goes along (`ruleAfter` in each app). It stays there while the page
+  itself leads to another site (a sign-in, a payment, a redirect) and in windows
+  the page opens, and goes back when the person taps a link to another site or
+  types an address. What it doesn't cover:
+  - The site in a frame of another site's page: only the site's own addresses go
+    through the rule's profile there, and what the frame loads from elsewhere
+    goes the tab's way. WebRTC is off in every tab for this reason.
+  - A rule to Direct covers the site's own addresses only, on purpose: the rest
+    of the page would lose its protection.
+  - Android phones whose WebView has no profiles (`MULTI_PROFILE`): the site's
+    own addresses only, as before.
+  - On iPhone, iPad and Mac, a page's script can click its own link to another
+    site, and WebKit doesn't say that nobody tapped it. The tab leaves the
+    rule's profile then.
+  - A form sent to a site with a rule, from a tab that isn't on the profile yet:
+    the page opens, without what was in the form.
 - Android plays HLS video (most live streams) with its own player, outside
   WebView's proxy. The app therefore refuses such video while any tab uses a
   profile, so a site that offers nothing else shows no video. With only private

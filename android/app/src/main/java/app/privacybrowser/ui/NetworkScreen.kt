@@ -168,6 +168,9 @@ private fun MainPage(manager: TabManager, onOpen: (NetPage) -> Unit) {
         )
     }
     if (profiles.rules.any { profiles.profile(it.profileId)?.usesProxy == true }) {
+        if (manager.network.perTabProfiles) {
+            Hint("Everything a page of these sites loads goes the same way. The site opens with that profile's own cookies, so you may have to sign in to it again.")
+        }
         Hint("While a site here uses a server or Tor, video calls and the camera are off in every tab, to help hide your real address from that site.")
     }
     TextButton(onClick = { addingRule = true }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Add site rule") }

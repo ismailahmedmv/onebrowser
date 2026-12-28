@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Network
 import Observation
@@ -146,11 +147,41 @@ final class NetworkEngine {
         return store
     }
 
-    /// Removes a deleted group's cookies and storage.
-    func removeData(for group: TabGroup) async {
+    /// The store a group's tabs use on sites with a rule: still the group's
+    /// own cookies, but signed in as the rule's profile.
+    func dataStore(for group: TabGroup, rule profile: BrowsingProfile) -> WKWebsiteDataStore {
+        let key = Self.ruleKey(group, profile.id)
+        if let store = dataStores[key] { return store }
+        let store = WKWebsiteDataStore(forIdentifier: Self.ruleIdentifier(key))
+        configure(store, profileID: profile.id)
+        dataStores[key] = store
+        return store
+    }
+
+    private static func ruleKey(_ group: TabGroup, _ profileID: String) -> String { "\(group.engineUser)-rule-\(profileID)" }
+
+    /// A stable UUID for a group's store on a rule's profile.
+    private static func ruleIdentifier(_ key: String) -> UUID {
+        let hash = Array(SHA256.hash(data: Data(key.utf8)))
+        return UUID(uuid: (hash[0], hash[1], hash[2], hash[3], hash[4], hash[5], (hash[6] & 0x0F) | 0x40, hash[7],
+                           (hash[8] & 0x3F) | 0x80, hash[9], hash[10], hash[11], hash[12], hash[13], hash[14], hash[15]))
+    }
+
+    /// Removes a deleted group's cookies and storage, also those on the
+    /// profiles its tabs could be put on by a site rule.
+    func removeData(for group: TabGroup, profileIDs: [String]) async {
         await Self.empty(dataStore(for: group))
         dataStores[group.engineUser] = nil
         try? await WKWebsiteDataStore.remove(forIdentifier: group.id)
+        for id in profileIDs { await removeRuleData(for: group, profileID: id) }
+    }
+
+    private func removeRuleData(for group: TabGroup, profileID: String) async {
+        let key = Self.ruleKey(group, profileID), identifier = Self.ruleIdentifier(key)
+        guard await WKWebsiteDataStore.allDataStoreIdentifiers.contains(identifier) else { return }
+        await Self.empty(dataStores[key] ?? WKWebsiteDataStore(forIdentifier: identifier))
+        dataStores[key] = nil
+        try? await WKWebsiteDataStore.remove(forIdentifier: identifier)
     }
 
     /// A throwaway store for a private tab, routed like its profile.
@@ -196,8 +227,10 @@ final class NetworkEngine {
         return URLSession(configuration: configuration)
     }
 
-    /// Removes a deleted profile's cookies and storage.
-    func removeData(for profileID: String) async {
+    /// Removes a deleted profile's cookies and storage, also what tab groups
+    /// kept on it by a site rule.
+    func removeData(for profileID: String, groups: [TabGroup]) async {
+        for group in groups { await removeRuleData(for: group, profileID: profileID) }
         await Self.empty(dataStores[profileID] ?? WKWebsiteDataStore(forIdentifier: Self.storeIdentifier(for: profileID)))
         dataStores[profileID] = nil
         try? await WKWebsiteDataStore.remove(forIdentifier: Self.storeIdentifier(for: profileID))

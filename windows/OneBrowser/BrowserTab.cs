@@ -13,7 +13,12 @@ namespace OneBrowser;
 public sealed class BrowserTab
 {
     private readonly Services _services;
-    private readonly string? _openerProfile;
+    private readonly bool _isPopup;
+    /// <summary>
+    /// A private tab's InPrivate profile per sign-in name, so it finds its
+    /// cookies again after a site rule moved it. Its pop-ups share them.
+    /// </summary>
+    private readonly Dictionary<string, string> _privateProfiles;
     private CoreWebView2? _core;
     private string? _pageUrl;
     private string? _pageHost;
@@ -36,18 +41,28 @@ public sealed class BrowserTab
     /// <summary>For a pop-up: the opener's page, whose rules apply while the pop-up is about:blank.</summary>
     private string? _openerUrl, _openerHost;
 
-    /// <param name="openerProfile">For a pop-up that keeps its opener: the opener's profile, which WebView2 requires.</param>
-    public BrowserTab(Services services, bool isPrivate, string? countryId, string? groupId, string? openerProfile = null)
+    /// <param name="ruleId">The profile a site rule puts its first page on (AppNetwork.RuleAfter).</param>
+    /// <param name="opener">For a pop-up that keeps its opener: the opener, whose profile WebView2 requires it to share.</param>
+    public BrowserTab(Services services, bool isPrivate, string? countryId, string? groupId, string? ruleId = null, BrowserTab? opener = null)
     {
         _services = services;
-        _openerProfile = openerProfile;
+        _isPopup = opener != null;
+        _privateProfiles = opener?._privateProfiles ?? [];
         IsPrivate = isPrivate;
         CountryId = countryId;
         GroupId = groupId;
+        RuleId = ruleId;
         View = new WebView2();
     }
 
-    public WebView2 View { get; }
+    /// <summary>The page on screen. Another one takes its place when a site rule moves the tab.</summary>
+    public WebView2 View { get; private set; }
+    /// <summary>A new <see cref="View"/> took the place of the one given.</summary>
+    public event Action<BrowserTab, WebView2>? ViewReplaced;
+    /// <summary>The country profile a site rule put this tab on, or null (AppNetwork.RuleAfter).</summary>
+    public string? RuleId { get; private set; }
+    /// <summary>The profile this tab's pages go out through now.</summary>
+    public OneBrowser.Core.Network.CountryProfile Route => _services.Network.EffectiveProfile(CountryId, GroupId, RuleId);
     public bool IsPrivate { get; }
     public string? CountryId { get; }
     public string? GroupId { get; }
@@ -82,7 +97,7 @@ public sealed class BrowserTab
     public event Action<BrowserTab, CoreWebView2LaunchingExternalUriSchemeEventArgs>? OtherAppWanted;
 
     /// <summary>A private tab, or one that goes out through Tor: another app would skip that.</summary>
-    public bool IsSensitive => IsPrivate || _services.Network.EffectiveProfile(CountryId, GroupId).Kind != OneBrowser.Core.Network.ProfileKind.Direct;
+    public bool IsSensitive => IsPrivate || Route.Kind != OneBrowser.Core.Network.ProfileKind.Direct;
     public event Action<BrowserTab, bool>? FullScreenChanged;
     /// <summary>A web page finished loading, or its title arrived: for history (normal tabs only).</summary>
     public event Action<BrowserTab>? PageVisited;
@@ -96,9 +111,12 @@ public sealed class BrowserTab
     private bool _lastLoadOk;
 
     /// <summary>Sets up WebView2 in the right browser process and profile.</summary>
-    public async Task InitializeAsync()
+    public Task InitializeAsync() => StartViewAsync(View, _turn);
+
+    /// <summary>Starts a view on the tab's route. It closes again if the tab was closed or moved on meanwhile.</summary>
+    private async Task StartViewAsync(WebView2 view, int turn)
     {
-        var user = _services.Network.UserFor(CountryId, GroupId);
+        var user = _services.Network.UserFor(CountryId, GroupId, RuleId);
         User = user;
         var environment = await _services.Web.ForUserAsync(user);
         var options = environment.CreateCoreWebView2ControllerOptions();
@@ -107,24 +125,25 @@ public sealed class BrowserTab
             // Its own InPrivate profile: nothing shared with other tabs, nothing kept after it closes.
             // (A sign-in pop-up shares its opener's, so the two pages can talk.)
             options.IsInPrivateModeEnabled = true;
-            options.ProfileName = _openerProfile ?? "private-" + Guid.NewGuid().ToString("N");
+            if (!_privateProfiles.TryGetValue(user, out var name))
+                _privateProfiles[user] = name = "private-" + Guid.NewGuid().ToString("N");
+            options.ProfileName = name;
         }
         else
         {
             options.ProfileName = "default";
         }
-        ProfileName = options.ProfileName;
-        await View.EnsureCoreWebView2Async(environment, options);
-        var core = View.CoreWebView2;
-        _core = core;
-        if (IsClosed)
+        await view.EnsureCoreWebView2Async(environment, options);
+        var core = view.CoreWebView2;
+        if (IsClosed || turn != _turn)
         {
             // Closed while WebView2 was starting: its private profile goes now too.
-            if (_openerProfile == null) DeletePrivateData();
-            try { View.Close(); }
-            catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+            if (IsClosed && !_isPopup) DeletePrivateData(core);
+            CloseView(view);
             return;
         }
+        ProfileName = options.ProfileName;
+        _core = core;
 
         var s = core.Settings;
         s.IsPasswordAutosaveEnabled = false;
@@ -136,27 +155,217 @@ public sealed class BrowserTab
         core.Profile.PreferredTrackingPreventionLevel = CoreWebView2TrackingPreventionLevel.Strict;
 
         core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All);
-        core.WebResourceRequested += OnWebResourceRequested;
-        core.NavigationStarting += OnNavigationStarting;
-        core.NavigationCompleted += OnNavigationCompleted;
-        core.DOMContentLoaded += OnDomContentLoaded;
-        core.NewWindowRequested += OnNewWindowRequested;
-        core.BasicAuthenticationRequested += OnBasicAuthenticationRequested;
-        core.LaunchingExternalUriScheme += OnLaunchingExternalUriScheme;
-        core.DocumentTitleChanged += (_, _) =>
-        {
-            Title = Clean(core.DocumentTitle, Url);
-            Changed?.Invoke(this);
-            if (!IsPrivate && _pageHost != null && _lastLoadOk) PageVisited?.Invoke(this);
-        };
-        core.SourceChanged += (_, _) => { Url = core.Source; Changed?.Invoke(this); };
-        core.HistoryChanged += (_, _) => Changed?.Invoke(this);
-        core.WebMessageReceived += OnWebMessageReceived;
-        core.ContainsFullScreenElementChanged += (_, _) => FullScreenChanged?.Invoke(this, core.ContainsFullScreenElement);
+        // Stays while the page waits for Back: a prompt nobody sees would hold it up.
+        core.BasicAuthenticationRequested += (_, e) => OnBasicAuthenticationRequested(user, e);
+        Listen(core, true);
         await UpdatePageScriptsAsync(core);
     }
 
+    private void Listen(CoreWebView2 core, bool on)
+    {
+        if (on)
+        {
+            core.WebResourceRequested += OnWebResourceRequested;
+            core.NavigationStarting += OnNavigationStarting;
+            core.NavigationCompleted += OnNavigationCompleted;
+            core.DOMContentLoaded += OnDomContentLoaded;
+            core.NewWindowRequested += OnNewWindowRequested;
+            core.LaunchingExternalUriScheme += OnLaunchingExternalUriScheme;
+            core.DocumentTitleChanged += OnTitleChanged;
+            core.SourceChanged += OnSourceChanged;
+            core.HistoryChanged += OnHistoryChanged;
+            core.WebMessageReceived += OnWebMessageReceived;
+            core.ContainsFullScreenElementChanged += OnFullScreenChanged;
+        }
+        else
+        {
+            core.WebResourceRequested -= OnWebResourceRequested;
+            core.NavigationStarting -= OnNavigationStarting;
+            core.NavigationCompleted -= OnNavigationCompleted;
+            core.DOMContentLoaded -= OnDomContentLoaded;
+            core.NewWindowRequested -= OnNewWindowRequested;
+            core.LaunchingExternalUriScheme -= OnLaunchingExternalUriScheme;
+            core.DocumentTitleChanged -= OnTitleChanged;
+            core.SourceChanged -= OnSourceChanged;
+            core.HistoryChanged -= OnHistoryChanged;
+            core.WebMessageReceived -= OnWebMessageReceived;
+            core.ContainsFullScreenElementChanged -= OnFullScreenChanged;
+        }
+    }
+
+    private void OnTitleChanged(CoreWebView2 sender, object e)
+    {
+        Title = Clean(sender.DocumentTitle, Url);
+        Changed?.Invoke(this);
+        if (!IsPrivate && _pageHost != null && _lastLoadOk) PageVisited?.Invoke(this);
+    }
+
+    private void OnSourceChanged(CoreWebView2 sender, CoreWebView2SourceChangedEventArgs e)
+    {
+        Url = sender.Source;
+        Changed?.Invoke(this);
+    }
+
+    private void OnHistoryChanged(CoreWebView2 sender, object e) => Changed?.Invoke(this);
+
+    private void OnFullScreenChanged(CoreWebView2 sender, object e) => FullScreenChanged?.Invoke(this, sender.ContainsFullScreenElement);
+
+    // Site rules
+
+    /// <summary>
+    /// A page the tab left when a site rule moved it to another view. It
+    /// waits, asleep, for Back.
+    /// </summary>
+    private sealed record Left(WebView2 View, CoreWebView2 Core, string? User, string? ProfileName, string? RuleId, List<string> ScriptIds, string? ScriptsState);
+
+    private readonly List<Left> _left = [];
+    /// <summary>Goes up when the tab moves to another view, so one that is still starting knows it's too late.</summary>
+    private int _turn;
+    /// <summary>What to open once the new view has started; null when none is starting.</summary>
+    private string? _opening;
+
+    public bool CanGoBack => _core?.CanGoBack == true || _left.Count > 0;
+
+    /// <summary>Back, also to a page from before a site rule moved the tab.</summary>
+    public void GoBack()
+    {
+        if (_core?.CanGoBack == true) { _core.GoBack(); return; }
+        if (_left.Count == 0) return;
+        var back = _left[^1];
+        _left.RemoveAt(_left.Count - 1);
+        // Its rule may be gone since: then its page would go out another way than it says.
+        var rule = _services.Network.RuleAfter(Site.HostOf(back.Core.Source), back.RuleId, CountryId, GroupId, stays: true);
+        if (rule != back.RuleId)
+        {
+            var url = back.Core.Source;
+            CloseView(back.View);
+            _ = CrossAsync(rule, url, keep: false);
+            return;
+        }
+        _turn++;
+        _opening = null;
+        var old = View;
+        if (_core != null) Listen(_core, false);
+        (View, _core, User, ProfileName, RuleId) = (back.View, back.Core, back.User, back.ProfileName, back.RuleId);
+        _scriptIds.Clear();
+        _scriptIds.AddRange(back.ScriptIds);
+        _scriptsState = back.ScriptsState;
+        Listen(back.Core, true);
+        back.Core.IsMuted = false;
+        ShowView(old);
+        CloseView(old);
+        Url = back.Core.Source;
+        Title = Clean(back.Core.DocumentTitle, Url);
+        IsReader = _readerUris.Contains(Url);
+        SetPage(Url, Site.HostOf(Url));
+        IsLoading = false;
+        // It was stopped when the tab left it.
+        if (_pageHost != null) back.Core.Reload();
+        Changed?.Invoke(this);
+    }
+
+    /// <summary>
+    /// Opens an address in a view on the profile a site rule asks for, or on
+    /// the tab's own again. A view can't change its cookies or its port, so
+    /// this is the only way to take everything a page loads along.
+    /// </summary>
+    private async Task CrossAsync(string? ruleId, string url, bool keep = true)
+    {
+        var turn = ++_turn;
+        var old = View;
+        var core = _core;
+        if (core != null) Listen(core, false);
+        var kept = keep && core != null && core.Source.StartsWith("http", StringComparison.OrdinalIgnoreCase);
+        if (kept)
+        {
+            _left.Add(new Left(old, core!, User, ProfileName, RuleId, [.. _scriptIds], _scriptsState));
+            if (_left.Count > MostLeft)
+            {
+                CloseView(_left[0].View);
+                _left.RemoveAt(0);
+            }
+        }
+        _core = null;
+        _scriptIds.Clear();
+        _scriptsState = null;
+        RuleId = ruleId;
+        _opening = url;
+        IsLoading = true;
+        View = new WebView2();
+        ShowView(old);
+        if (kept) _ = SleepAsync(core!);
+        else CloseView(old);
+        Changed?.Invoke(this);
+        try
+        {
+            await StartViewAsync(View, turn);
+            if (IsClosed || turn != _turn) return;
+            var target = _opening ?? url;
+            _opening = null;
+            NavigateHere(target);
+        }
+        catch (Exception e)
+        {
+            // Nothing opens then: never the old view, which goes another way.
+            _services.LogError(e);
+            if (turn != _turn) return;
+            IsLoading = false;
+            Title = "This page couldn't open";
+            Changed?.Invoke(this);
+        }
+    }
+
+    private const int MostLeft = 5;
+
+    private void ShowView(WebView2 old)
+    {
+        SetHidden(_hidden);
+        ViewReplaced?.Invoke(this, old);
+    }
+
+    /// <summary>A page that waits for Back does nothing meanwhile.</summary>
+    private static async Task SleepAsync(CoreWebView2 core)
+    {
+        try
+        {
+            core.Stop();
+            core.IsMuted = true;
+            await core.TrySuspendAsync();
+        }
+        catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+    }
+
+    private static void CloseView(WebView2 view)
+    {
+        try { view.Close(); }
+        catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+    }
+
+    /// <summary>The sign-in names and views of this tab: the one on screen, and those that wait for Back.</summary>
+    public IEnumerable<(string? User, CoreWebView2 Core)> Views =>
+        _left.Select(l => (l.User, l.Core)).Concat(_core == null ? [] : [(User, _core)]);
+
+    /// <summary>Forgets the pages that wait for Back.</summary>
+    public void ForgetLeft()
+    {
+        foreach (var left in _left) CloseView(left.View);
+        _left.Clear();
+    }
+
+    /// <summary>Opens an address the person chose: by its own site's rule, whatever the page before was on.</summary>
     public void Navigate(string url)
+    {
+        if (IsClosed || (_core == null && _opening == null)) return;
+        var rule = _services.Network.RuleAfter(Site.HostOf(url), RuleId, CountryId, GroupId, stays: false);
+        if (rule != RuleId) _ = CrossAsync(rule, url);
+        else if (_core == null) _opening = url;
+        else NavigateHere(url);
+    }
+
+    /// <summary>Opens a new tab's first address: the tab was made for its site's rule already.</summary>
+    public void OpenFirst(string url) => NavigateHere(url);
+
+    private void NavigateHere(string url)
     {
         if (_core == null) return;
         try { _core.Navigate(url); }
@@ -246,7 +455,16 @@ public sealed class BrowserTab
     }
 
     /// <summary>Locked private tabs hide their page until Windows Hello unlocks them.</summary>
-    public void SetHidden(bool hidden) => View.Visibility = hidden ? Microsoft.UI.Xaml.Visibility.Collapsed : Microsoft.UI.Xaml.Visibility.Visible;
+    public void SetHidden(bool hidden)
+    {
+        _hidden = hidden;
+        View.Visibility = hidden ? Microsoft.UI.Xaml.Visibility.Collapsed : Microsoft.UI.Xaml.Visibility.Visible;
+    }
+
+    private bool _hidden;
+
+    /// <summary>Whether this private tab and another use the same throwaway profiles, as a pop-up and its opener do.</summary>
+    public bool SharesPrivateData(BrowserTab other) => ReferenceEquals(_privateProfiles, other._privateProfiles);
 
     /// <summary>
     /// A private tab's profile (cookies, cache, site data) is deleted from
@@ -256,8 +474,13 @@ public sealed class BrowserTab
     /// </summary>
     public void DeletePrivateData()
     {
-        if (!IsPrivate || _core == null) return;
-        try { _core.Profile.Delete(); }
+        foreach (var (_, core) in Views) DeletePrivateData(core);
+    }
+
+    private void DeletePrivateData(CoreWebView2 core)
+    {
+        if (!IsPrivate) return;
+        try { core.Profile.Delete(); }
         catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException)
         {
             // The start-up sweep removes it instead.
@@ -269,10 +492,10 @@ public sealed class BrowserTab
     /// The local port asks this browser for its password (once per profile);
     /// a website's own sign-in prompt is left to WebView2's dialog.
     /// </summary>
-    private void OnBasicAuthenticationRequested(CoreWebView2 sender, CoreWebView2BasicAuthenticationRequestedEventArgs e)
+    private void OnBasicAuthenticationRequested(string user, CoreWebView2BasicAuthenticationRequestedEventArgs e)
     {
         if (!_services.Network.IsFrontChallenge(e.Challenge)) return;
-        if (_services.Network.IsLost(User))
+        if (_services.Network.IsLost(user))
         {
             // The port is someone else's now: never give them the password.
             e.Cancel = true;
@@ -288,8 +511,8 @@ public sealed class BrowserTab
     public void Close()
     {
         IsClosed = true;
-        try { View.Close(); }
-        catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+        ForgetLeft();
+        CloseView(View);
     }
 
     private static string Clean(string? title, string url) =>
@@ -364,6 +587,23 @@ public sealed class BrowserTab
             e.Cancel = true;
             Title = "Dangerous site";
             ShowOwn(sender, StartPage.DangerHtml(uri), dangerUrl: uri);
+            return;
+        }
+
+        // A pop-up stays, because it can talk to the page that opened it.
+        var stays = _isPopup || e.IsRedirected || !e.IsUserInitiated || isForm ||
+            (_pageHost != null && Site.Base(parsed.Host) == Site.Base(_pageHost));
+        var rule = _services.Network.RuleAfter(parsed.Host, RuleId, CountryId, GroupId, stays);
+        if (rule != RuleId)
+        {
+            // A form that is sent is lost here, but the page opens.
+            e.Cancel = true;
+            var core = _core;
+            // Not now: WebView2 still waits for this event to end.
+            View.DispatcherQueue.TryEnqueue(() =>
+            {
+                if (!IsClosed && ReferenceEquals(_core, core)) _ = CrossAsync(rule, uri);
+            });
             return;
         }
 
@@ -478,7 +718,7 @@ public sealed class BrowserTab
         }
         else if (message == "danger-back")
         {
-            if (sender.CanGoBack) sender.GoBack(); else ShowBlank();
+            if (CanGoBack) GoBack(); else ShowBlank();
         }
         else if (message.StartsWith("open:", StringComparison.Ordinal))
         {

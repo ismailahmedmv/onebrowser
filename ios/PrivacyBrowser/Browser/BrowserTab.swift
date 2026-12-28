@@ -10,8 +10,10 @@ final class BrowserTab: NSObject, Identifiable {
     let isPrivate: Bool
     /// The tab group whose cookies and logins this tab shares, if any.
     let groupID: UUID?
-    /// The country profile this tab's traffic goes through.
+    /// The country profile this tab goes through, unless a site rule says otherwise.
     private(set) var profileID: String
+    /// The profile a site rule put this tab on, or nil (ProfileStore.ruleAfter).
+    private(set) var ruleProfileID: String?
     /// The user's desktop or mobile choice in this tab, for one site.
     private var desktopChoice: (site: String, desktop: Bool)?
     /// Made the first time it's needed, not when the tab is. A web view made
@@ -109,6 +111,23 @@ final class BrowserTab: NSObject, Identifiable {
     @ObservationIgnored private var restoreState: Data?
     @ObservationIgnored private var restorePending = false
 
+    /// A page the tab left when a site rule took it to another web view, for
+    /// Back. `state` is the old web view's history, nil to open `url` afresh.
+    private struct Crossing {
+        let url: URL
+        let ruleProfileID: String?
+        let state: Data?
+    }
+
+    /// Where Back goes when this web view has no page before this one.
+    @ObservationIgnored private var crossings: [Crossing] = []
+
+    /// A private tab's throwaway stores by profile, kept while the tab moves
+    /// between its own and a site rule's. Its pop-ups use the same ones.
+    @MainActor
+    private final class PrivateStores { var byProfile: [String: WKWebsiteDataStore] = [:] }
+    @ObservationIgnored private var privateStores = PrivateStores()
+
     init(
         isPrivate: Bool, groupID: UUID? = nil, profileID: String,
         settings: AppSettings, blocker: ContentBlocker, network: AppNetwork, store: TabStore,
@@ -123,7 +142,12 @@ final class BrowserTab: NSObject, Identifiable {
         self.network = network
         self.store = store
         self.opener = opener
-        if let opener { uncheckedPopup = (opener.host, tappedLink) }
+        if let opener {
+            uncheckedPopup = (opener.host, tappedLink)
+            // Its web view gets the opener's store, so it goes the same way.
+            ruleProfileID = opener.ruleProfileID
+            privateStores = opener.privateStores
+        }
 
         super.init()
     }
@@ -155,6 +179,9 @@ final class BrowserTab: NSObject, Identifiable {
         lostProfileID = nil
         insecureFallback = nil
         upgrade = HTTPSUpgrade()
+        // Before anything loads: what the person opens goes by its own site's rule.
+        let rule = ruleAfter(url, stays: false)
+        if rule != ruleProfileID { cross(to: rule) }
         start(url)
     }
 
@@ -210,7 +237,79 @@ final class BrowserTab: NSObject, Identifiable {
         // WebKit's history has no entry for Reader View: its own "back" would
         // go to the page before the article. So open the article again.
         if isReader, let url { return load(url) }
-        webView.goBack()
+        if webView.canGoBack || crossings.isEmpty {
+            webView.goBack()
+        } else {
+            goBackAcross()
+        }
+    }
+
+    // MARK: - Site rules
+
+    private func ruleAfter(_ target: URL?, stays: Bool) -> String? {
+        network.profiles.ruleAfter(host: target?.host(), current: ruleProfileID, own: profileID, stays: stays)
+    }
+
+    /// Gives the tab a web view on the profile a site rule asks for, or its own
+    /// again. A web view can't change its cookies or its sign-in to the engine,
+    /// so this is the only way to take everything a page loads along.
+    private func cross(to rule: String?) {
+        if let madeWebView, !isReader, let page = madeWebView.backForwardList.currentItem?.url, !page.isFileURL {
+            crossings.append(Crossing(url: page, ruleProfileID: ruleProfileID, state: madeWebView.interactionState as? Data))
+            if crossings.count > 10 { crossings.removeFirst() }
+        }
+        ruleProfileID = rule
+        dropWebView()
+    }
+
+    /// Back to a page from before a site rule moved the tab.
+    private func goBackAcross() {
+        guard let from = crossings.popLast() else { return }
+        ruleProfileID = from.ruleProfileID
+        dropWebView()
+        loadError = nil
+        insecureFallback = nil
+        dangerWarning = nil
+        url = from.url
+        restoreState = from.state
+        restorePending = true
+        _ = webView
+    }
+
+    /// Ends the web view; the next use makes one for the tab's profile now.
+    private func dropWebView() {
+        close()
+        madeWebView = nil
+        snapshot = nil
+        isReader = false
+        lostOutOfSight = false
+        restoreState = nil
+        restorePending = false
+        canGoBack = !crossings.isEmpty
+        canGoForward = false
+        webViewGeneration += 1
+    }
+
+    /// A site rule was added or removed, or its profile is gone. Call after
+    /// the tab's own profile is up to date.
+    func updateSiteRule() {
+        guard !network.profiles.unreadable, !lostProfile else { return }
+        // The pages Back would open may have a rule now, or no longer.
+        crossings = []
+        canGoBack = madeWebView?.canGoBack ?? false
+        let before = ruleProfileID
+        let rule = ruleAfter(url, stays: true)
+        guard rule != before else { return }
+        ruleProfileID = rule
+        if let before, !profile.usesProxy {
+            // The site would see the real address now.
+            loseProfile(before, movingTo: profileID)
+            return
+        }
+        // A tab that sleeps or was just restored makes its web view when it's shown.
+        guard madeWebView != nil else { return }
+        dropWebView()
+        if let url { start(url) }
     }
     func goForward() { webView.goForward() }
 
@@ -242,11 +341,13 @@ final class BrowserTab: NSObject, Identifiable {
             // Keeps the opener's store, so a sign-in there counts here too.
         } else if let group = network.profiles.group(id: groupID) {
             // A group's tabs share one store, and only with each other.
-            configuration.websiteDataStore = network.engine.dataStore(for: group)
+            configuration.websiteDataStore = ruleProfileID == nil
+                ? network.engine.dataStore(for: group)
+                : network.engine.dataStore(for: group, rule: profile)
+        } else if isPrivate {
+            configuration.websiteDataStore = privateStore(for: profile, throughEngine: throughEngine)
         } else {
-            configuration.websiteDataStore = isPrivate
-                ? network.engine.privateDataStore(for: profile, throughEngine: throughEngine)
-                : network.engine.dataStore(for: profile, throughEngine: throughEngine)
+            configuration.websiteDataStore = network.engine.dataStore(for: profile, throughEngine: throughEngine)
         }
         configuration.upgradeKnownHostsToHTTPS = settings.httpsOnly
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = !settings.popupsBlocked(for: url?.host(), isPrivate: isPrivate)
@@ -279,6 +380,20 @@ final class BrowserTab: NSObject, Identifiable {
         return webView
     }
 
+    /// The private tab's store for a profile. The one it had before a site
+    /// rule moved it is still there, so it comes back to the same cookies.
+    private func privateStore(for profile: BrowsingProfile, throughEngine: Bool) -> WKWebsiteDataStore {
+        if let store = privateStores.byProfile[profile.id] {
+            if !profile.usesProxy, store.proxyConfigurations.isEmpty == throughEngine {
+                network.engine.routeDirect(store, throughEngine: throughEngine)
+            }
+            return store
+        }
+        let store = network.engine.privateDataStore(for: profile, throughEngine: throughEngine)
+        privateStores.byProfile[profile.id] = store
+        return store
+    }
+
     // MARK: - Sleeping
 
     /// When the tab was last on screen.
@@ -305,7 +420,9 @@ final class BrowserTab: NSObject, Identifiable {
         // The app may read a file only until it quits.
         if url?.isFileURL == true { return SavedTab(url: nil, title: "", profileID: profileID, groupID: groupID) }
         let state = (madeWebView?.interactionState as? Data) ?? restoreState
-        return SavedTab(url: url, title: title, profileID: lostProfileID ?? profileID, groupID: groupID, state: state)
+        return SavedTab(
+            url: url, title: title, profileID: lostProfileID ?? profileID, groupID: groupID,
+            ruleProfileID: ruleProfileID, state: state)
     }
 
     /// Puts back a tab saved at the last close. Nothing loads until the tab
@@ -315,6 +432,8 @@ final class BrowserTab: NSObject, Identifiable {
         title = saved.title
         restoreState = saved.state
         restorePending = true
+        ruleProfileID = saved.ruleProfileID
+        updateSiteRule()
     }
 
     func takeSnapshot() {
@@ -375,8 +494,9 @@ final class BrowserTab: NSObject, Identifiable {
 
     // MARK: - Country profile
 
+    /// The profile the tab's pages go through now.
     var profile: BrowsingProfile {
-        network.profiles.profile(id: profileID) ?? .direct
+        network.profiles.profile(id: ruleProfileID) ?? network.profiles.profile(id: profileID) ?? .direct
     }
 
     /// Whether a page's traffic goes through a proxy, server or Tor: the
@@ -397,12 +517,10 @@ final class BrowserTab: NSObject, Identifiable {
         let page = url
         let gone = "The country profile this page used is gone or turned off. Try Again opens it through"
         profileID = id
-        restoreState = nil
-        restorePending = false
-        close()
-        madeWebView = nil
-        snapshot = nil
-        webViewGeneration += 1
+        ruleProfileID = nil
+        crossings = []
+        privateStores = PrivateStores()
+        dropWebView()
         guard page != nil else { return }
         lostProfileID = lost
         loadError = "\(gone) \(profile.name)."
@@ -424,29 +542,39 @@ final class BrowserTab: NSObject, Identifiable {
     }
 
     /// Moves the tab to another profile: a new web view with that profile's
-    /// cookies and route, then the same page again.
-    func switchProfile(to id: String) {
-        guard id != profileID else { return }
+    /// cookies and route, then the same page again. `chosen` is false when the
+    /// tab follows its group: then it stays where a site rule put it.
+    func switchProfile(to id: String, chosen: Bool = true) {
+        guard id != profileID || (chosen && ruleAfter(url, stays: false) != ruleProfileID) else { return }
         let current = url
         profileID = id
+        ruleProfileID = ruleAfter(current, stays: !chosen)
+        crossings = []
+        // A private tab starts afresh, so sites can't link the two.
+        privateStores = PrivateStores()
         guard madeWebView != nil else { return }
-        close()
-        madeWebView = nil
-        snapshot = nil
-        webViewGeneration += 1
+        dropWebView()
         _ = webView
-        if let current { load(current) }
+        guard let current else { return }
+        allowAppQuestion()
+        loadError = nil
+        lostProfileID = nil
+        insecureFallback = nil
+        upgrade = HTTPSUpgrade()
+        start(current)
     }
 
     /// Makes a new web view after the network settings changed.
     func rebuildWebView() {
         guard madeWebView != nil else { return }
         let current = url
-        close()
-        madeWebView = nil
-        webViewGeneration += 1
+        privateStores = PrivateStores()
+        dropWebView()
         _ = webView
-        if let current, !lostProfile { load(current) }
+        if let current, !lostProfile {
+            loadError = nil
+            start(current)
+        }
     }
 
     // MARK: - Desktop mode
@@ -516,7 +644,10 @@ final class BrowserTab: NSObject, Identifiable {
                 MainActor.assumeIsolated { self?.isLoading = webView.isLoading }
             },
             webView.observe(\.canGoBack) { [weak self] webView, _ in
-                MainActor.assumeIsolated { self?.canGoBack = webView.canGoBack }
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.canGoBack = webView.canGoBack || !self.crossings.isEmpty
+                }
             },
             webView.observe(\.canGoForward) { [weak self] webView, _ in
                 MainActor.assumeIsolated { self?.canGoForward = webView.canGoForward }
@@ -636,6 +767,21 @@ extension BrowserTab: WKNavigationDelegate {
             }
             return .cancel
         }
+        // A pop-up stays, because it can talk to the page that opened it.
+        // So does a form: payments go from site to site that way.
+        let stays = navigationAction.navigationType != .linkActivated || opener != nil || target.host().map(Site.base) == host.map(Site.base)
+        let rule = ruleAfter(target, stays: stays)
+        if rule != ruleProfileID {
+            // Not now: WebKit still waits for this web view's answer. A form
+            // that is sent is lost, but the page opens.
+            let asked = madeWebView
+            Task { @MainActor [weak self] in
+                guard let self, self.store != nil, self.madeWebView === asked else { return }
+                self.cross(to: rule)
+                self.start(target)
+            }
+            return .cancel
+        }
         applyBlocking(for: target)
         applyPopupSetting(for: target)
         return allowInTab(target)
@@ -720,6 +866,9 @@ extension BrowserTab: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
         store?.downloads.track(download)
+        // A site rule made a new web view for what turned out to be a file:
+        // show the page again. The download goes on without this one.
+        if webView === madeWebView, webView.backForwardList.currentItem == nil, !crossings.isEmpty { goBackAcross() }
     }
 
     /// WebKit lost the page: opens it again, but not for ever if the page

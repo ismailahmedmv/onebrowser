@@ -6,6 +6,8 @@ struct SavedTab: Codable, Equatable {
     var title: String
     var profileID: String
     var groupID: UUID?
+    /// The profile a site rule had put it on (ProfileStore.ruleAfter).
+    var ruleProfileID: String?
     /// WebKit's back and forward history for the tab (WKWebView.interactionState).
     var state: Data?
 }

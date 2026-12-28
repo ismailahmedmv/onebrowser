@@ -2,6 +2,7 @@ package app.privacybrowser
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import app.privacybrowser.browser.BrowserTab
 import app.privacybrowser.browser.DesktopMode
 import app.privacybrowser.network.AppNetwork
 import app.privacybrowser.network.BridgeMode
@@ -138,6 +139,37 @@ class CountryProfilesTest {
         assertFalse(rule.covers("notbbc.co.uk"))
         assertFalse(rule.covers("bbc.co.uk.example"))
         assertTrue(SiteRule("*.example.com", "p").covers("a.example.com"))
+    }
+
+    @Test fun aSiteRuleMovesTheWholeTab() {
+        val nl = socks()
+        val uk = CountryProfile.new(ProfileKind.Socks5, "UK", "uk.example", 1080)
+        store.add(listOf(nl, uk))
+        val network = AppNetwork(context, store, perTabProfiles = true)
+        fun after(host: String?, current: String? = null, country: String? = null, stays: Boolean = false) =
+            network.ruleAfter(host, current, country, null, stays)
+        assertNull(after("bbc.co.uk"))
+        store.setRule("bbc.co.uk", uk.id)
+        store.setRule("bank.example", CountryProfile.DIRECT_ID)
+        assertEquals(uk.id, after("www.bbc.co.uk"))
+        assertEquals(uk.id, after("bbc.co.uk", country = nl.id))
+        assertNull("the tab is on it already", after("bbc.co.uk", country = uk.id))
+        assertNull("the rest of the page keeps its protection", after("bank.example", country = nl.id))
+        // The page leads away: it stays. The person does: it doesn't.
+        assertEquals(uk.id, after("login.example", uk.id, stays = true))
+        assertNull(after("login.example", uk.id))
+        assertEquals(uk.id, network.proxyUser(null, null, uk.id))
+        assertEquals("UK", network.effectiveProfile(null, null, uk.id).name)
+        store.delete(uk.id)
+        assertNull("its rule is gone", after("login.example", uk.id, stays = true))
+        assertNull("an old WebView can't", AppNetwork(context, store, perTabProfiles = false).ruleAfter("bbc.co.uk", null, null, null, false))
+    }
+
+    @Test fun aSiteRuleKeepsPrivateAndGroupCookiesApart() {
+        assertEquals("country-uk", BrowserTab.profileNameFor(null, false, null, "uk"))
+        assertEquals("country-nl", BrowserTab.profileNameFor("country-nl", false, null, null))
+        assertEquals("private-1-rule-uk", BrowserTab.profileNameFor("private-1", true, null, "uk"))
+        assertEquals("group-1-rule-uk", BrowserTab.profileNameFor("group-1", false, "1", "uk"))
     }
 
     @Test fun siteRulesCountAsAProxy() {

@@ -9,7 +9,8 @@ public sealed record Bookmark(string Url, string Title, DateTimeOffset Added);
 public sealed record Visit(string Url, string Title, DateTimeOffset At);
 
 /// <summary>A normal tab to bring back: after a restart, or when reopening a closed tab.</summary>
-public sealed record SavedTab(string Url, string Title, string? CountryId, string? GroupId);
+/// <param name="RuleId">The profile a site rule had put it on (AppNetwork.RuleAfter).</param>
+public sealed record SavedTab(string Url, string Title, string? CountryId, string? GroupId, string? RuleId = null);
 
 /// <summary>
 /// Bookmarks, history and the last session's tabs, kept in the app's own

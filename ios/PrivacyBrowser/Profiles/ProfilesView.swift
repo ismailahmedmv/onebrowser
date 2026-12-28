@@ -50,7 +50,7 @@ struct ProfilesView: View {
                     for index in offsets where all[index].kind != .direct && all[index].kind != .tor {
                         let id = all[index].id
                         profiles.delete(id: id)
-                        Task { await network.engine.removeData(for: id) }
+                        Task { await network.engine.removeData(for: id, groups: network.profiles.groups) }
                     }
                     store.applyNetworkChange()
                 }
@@ -103,7 +103,7 @@ struct ProfilesView: View {
             } header: {
                 Text("Sites That Always Use a Profile")
             } footer: {
-                Text("These sites go through the chosen profile in every tab, for example a streaming site through your UK server. While a site here uses a server or Tor, video calls are off in every tab, to help hide your real address from that site.")
+                Text("These sites go through the chosen profile in every tab, for example a streaming site through your UK server, with everything their pages load. They open with that profile's own cookies, so you may have to sign in again. While a site here uses a server or Tor, video calls are off in every tab, to help hide your real address from that site.")
             }
         }
         .navigationTitle("Country Profiles")

@@ -105,8 +105,15 @@ internal static class GroupsDialog
     /// </summary>
     private static void DeleteData(Services services, TabGroup g)
     {
-        var running = services.Web.Users.Contains(g.EngineUser);
-        if (running || !Services.TryDeleteFolder(Path.Combine(Services.WebDataFolder, g.EngineUser)))
-            Services.ScheduleClear(g.EngineUser);
+        // Also what its tabs kept on sites with a rule.
+        List<string> users = [g.EngineUser];
+        if (Directory.Exists(Services.WebDataFolder))
+            users.AddRange(Directory.GetDirectories(Services.WebDataFolder, g.RuleUser("*")).Select(f => Path.GetFileName(f)));
+        foreach (var user in users)
+        {
+            var running = services.Web.Users.Contains(user);
+            if (running || !Services.TryDeleteFolder(Path.Combine(Services.WebDataFolder, user)))
+                Services.ScheduleClear(user);
+        }
     }
 }

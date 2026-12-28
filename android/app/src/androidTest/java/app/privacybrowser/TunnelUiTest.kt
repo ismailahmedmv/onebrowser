@@ -381,6 +381,76 @@ class TunnelUiTest {
         checkOnlyThrough("lab-socks5", start, "-private.lab.test", "Every kind of request in a private tab")
     }
 
+    private fun setRule(site: String, profile: String?) {
+        val manager = manager
+        compose.runOnUiThread {
+            manager.network.profiles.setRule(site, manager.network.profiles.profiles.firstOrNull { it.name == profile }?.id)
+            manager.applyNetworkChange()
+        }
+    }
+
+    /** What a page does by itself, without a tap. */
+    private fun script(js: String) {
+        val manager = manager
+        compose.runOnUiThread { manager.selected!!.webView.evaluateJavascript(js, null) }
+    }
+
+    /** A site with a rule takes its whole page along, however the tab got there. */
+    @Test fun t12_aSiteRuleCoversThePage() {
+        val through = "lab-tcp-reality"
+        addProfiles("lab-socks5", through)
+        for (site in listOf("probe-ruled", "probe-ruledprivate", "probe-ruledgroup", "gate-ruledjs", "gate-ruledform", "gate-ruledto")) setRule("$site.lab.test", through)
+        checkVisit("direct", "first.lab.test", "A tab without a profile")
+        var start = openProbe("ruled", through)
+        checkOnlyThrough(through, start, "-ruled.lab.test", "Every kind of request of a site with a rule")
+        check(events(start).none { it.note == "rtc page is on" || it.note == "rtc frame is on" }, "WebRTC is off there")
+
+        start = now()
+        script("location.href = 'https://signin-ruled.lab.test/'")
+        waitFor(20) { sawPage("signin-ruled.lab.test", start) != null }
+        checkOnlyThrough(through, start, "-ruled.lab.test", "The page sends the tab to a sign-in")
+        check(sawPage("signin-ruled.lab.test", start)?.exit == through, "The sign-in page opens")
+
+        compose.runOnUiThread { manager.goBack(manager.selected!!) }
+        waitFor(10) { onTab { it.url }?.contains("probe-ruled") == true }
+        compose.runOnUiThread { manager.goBack(manager.selected!!) }
+        val back = waitFor(20) { onTab { it.url }?.contains("first.lab.test") == true && onTab { it.ruleId } == null }
+        check(back, "Back goes to the page before the rule (${onTab { it.url }})")
+
+        // The other ways to a site with a rule, from a tab without a profile.
+        val ways = mapOf(
+            "ruledjs" to "location.href = 'https://gate-ruledjs.lab.test/'",
+            "ruledform" to "const f = document.createElement('form'); f.method = 'post'; f.action = 'https://gate-ruledform.lab.test/'; document.documentElement.append(f); f.submit()",
+            "ruledto" to "location.href = 'https://hop.lab.test/redirect?to=' + encodeURIComponent('https://gate-ruledto.lab.test/')",
+        )
+        for ((id, way) in ways) {
+            checkVisit("direct", "from-$id-start.lab.test", "Before $id")
+            start = now()
+            script(way)
+            waitFor(20) { sawPage("gate-$id.lab.test", start) != null }
+            check(sawPage("gate-$id.lab.test", start)?.exit == through && onTab { it.ruleId } != null, "$id: the tab moves to the rule's profile")
+            checkOnlyThrough(through, start, "gate-$id.lab.test", id)
+        }
+
+        openMenu()
+        tap("New private tab")
+        checkVisit("direct", "private-start.lab.test", "A private tab without a profile")
+        start = openProbe("ruledprivate", through)
+        checkOnlyThrough(through, start, "-ruledprivate.lab.test", "A site with a rule in a private tab")
+        checkVisit("direct", "private-end.lab.test", "The private tab, back on its own way")
+
+        compose.runOnUiThread { manager.createGroup("Shop", app.privacybrowser.network.GroupColour.Teal, null) }
+        start = openProbe("ruledgroup", through)
+        checkOnlyThrough(through, start, "-ruledgroup.lab.test", "A site with a rule in a tab group")
+
+        // The rule goes while its page is open.
+        start = now()
+        setRule("probe-ruledgroup.lab.test", null)
+        Thread.sleep(5000)
+        check(events(start).none { "ruledgroup" in it.host && it.exit == "direct" }, "The page doesn't load again with the real address by itself")
+        check(onTab { it.loadError }?.contains("your own address") == true, "The tab says why: ${onTab { it.loadError }}")
+    }
+
     /** With the server off, nothing loads, and nothing goes out another way. */
     @Test fun t07_serverStops() {
         addProfiles("lab-socks5", "lab-ws-tls", "lab-https")

@@ -109,7 +109,7 @@ public sealed partial class MainWindow
     private void RememberClosed(BrowserTab tab)
     {
         // Private tabs are gone for good: their data is deleted with them.
-        if (!tab.IsPrivate) _closed.Add(new SavedTab(tab.Url, tab.Title, tab.CountryId, tab.GroupId));
+        if (!tab.IsPrivate) _closed.Add(new SavedTab(tab.Url, tab.Title, tab.CountryId, tab.GroupId, tab.RuleId));
         SaveSessionSoon();
     }
 
@@ -123,7 +123,7 @@ public sealed partial class MainWindow
             ShowNotice("Can't reopen this tab", "Its country or tab group was deleted, so it would go out another way.", InfoBarSeverity.Informational);
             return;
         }
-        await NewTabAsync(tab.Url, false, tab.CountryId, tab.GroupId);
+        await NewTabAsync(tab.Url, false, tab.CountryId, tab.GroupId, ruleId: tab.RuleId);
         if (_libraryPage == LibraryPage.Closed) FillLibrary();
     }
 
@@ -132,7 +132,8 @@ public sealed partial class MainWindow
     {
         var store = _services.Network.Store;
         return (t.CountryId == null || store.Profile(t.CountryId) != null)
-            && (t.GroupId == null || store.Group(t.GroupId) != null);
+            && (t.GroupId == null || store.Group(t.GroupId) != null)
+            && (t.RuleId == null || _services.Network.RuleAfter(null, t.RuleId, t.CountryId, t.GroupId, stays: true) != null);
     }
 
     /// <summary>Saved tabs not opened yet (restoring, or offered in the bar): kept in the session until they are.</summary>
@@ -166,7 +167,7 @@ public sealed partial class MainWindow
         var tabs = Tabs.TabItems.OfType<TabViewItem>()
             .Select(i => _tabs.TryGetValue(i, out var t) ? t : null)
             .Where(t => t != null && !t.IsPrivate)
-            .Select(t => new SavedTab(t!.Url, t.Title, t.CountryId, t.GroupId))
+            .Select(t => new SavedTab(t!.Url, t.Title, t.CountryId, t.GroupId, t.RuleId))
             .Concat(_pendingRestore)
             .DistinctBy(t => (t.Url, t.CountryId, t.GroupId))
             .ToList();
@@ -209,7 +210,7 @@ public sealed partial class MainWindow
         while (_pendingRestore.Count > 0 && !_shuttingDown)
         {
             var t = _pendingRestore[0];
-            await NewTabAsync(t.Url, false, t.CountryId, t.GroupId, select: false);
+            await NewTabAsync(t.Url, false, t.CountryId, t.GroupId, select: false, ruleId: t.RuleId);
             _pendingRestore.Remove(t);
         }
         SaveSessionSoon();

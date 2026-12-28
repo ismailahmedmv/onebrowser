@@ -86,6 +86,11 @@ public sealed record TabGroup(string Id, string Name, string Colour = "teal", st
 {
     /// <summary>The name its browser signs in to the engine with; it survives a change of country.</summary>
     public string EngineUser => "group-" + Id;
+    /// <summary>
+    /// The sign-in name (and browser data folder) of its tabs on a site with a
+    /// rule: the rule's profile, but still the group's own cookies.
+    /// </summary>
+    public string RuleUser(string profileId) => EngineUser + "-rule-" + profileId;
 
     public static TabGroup New(string name, string colour = "teal", string? profileId = null) =>
         new(Guid.NewGuid().ToString(), name, colour, profileId);
@@ -100,7 +105,16 @@ public sealed record TabGroup(string Id, string Name, string Colour = "teal", st
     public uint Argb => Colours.FirstOrDefault(c => c.Key == Colour, Colours[0]).Argb;
 }
 
-public sealed record SiteRule(string Site, string ProfileId);
+public sealed record SiteRule(string Site, string ProfileId)
+{
+    /// <summary>The site itself and everything under it, as the engine matches it (netcore matchSite).</summary>
+    public bool Covers(string host)
+    {
+        var clean = host.ToLowerInvariant().TrimEnd('.');
+        var own = Site.StartsWith("*.", StringComparison.Ordinal) ? Site[2..] : Site;
+        return clean == own || clean.EndsWith("." + own, StringComparison.Ordinal);
+    }
+}
 
 public enum DnsMode { System, Preset, Custom }
 
@@ -282,6 +296,22 @@ public sealed class NetworkStore
         SavePrefs();
     }
 
+    /// <summary>
+    /// The profile a site always uses, if it has a rule; the first rule wins,
+    /// as in the engine. Tor counts while it's off too: the engine refuses it then.
+    /// </summary>
+    public CountryProfile? RuleProfile(string? host)
+    {
+        if (string.IsNullOrEmpty(host)) return null;
+        foreach (var rule in Prefs.Rules)
+            if (rule.Covers(host) && RuleTarget(rule.ProfileId) is { } profile) return profile;
+        return null;
+    }
+
+    /// <summary>A rule's profile, or null if it's gone.</summary>
+    public CountryProfile? RuleTarget(string? id) =>
+        Profile(id) ?? (id == CountryProfile.TorId ? CountryProfile.TorProfile : null);
+
     /// <summary>The DoH address in use and its server addresses, or null for the network's DNS.</summary>
     public (string Url, IReadOnlyList<string> Bootstrap)? Doh(IReadOnlyList<DnsPreset> presets)
     {
@@ -338,7 +368,11 @@ public sealed class NetworkStore
         {
             var aliases = new JsonObject();
             foreach (var g in Prefs.Groups)
+            {
                 aliases[g.EngineUser] = g.ProfileId != null && known.Contains(g.ProfileId) ? g.ProfileId : EngineUsers.App;
+                foreach (var id in Prefs.Rules.Select(r => r.ProfileId).Where(known.Contains).Distinct())
+                    aliases[g.RuleUser(id)] = id;
+            }
             config["aliases"] = aliases;
         }
         return config.ToJsonString();

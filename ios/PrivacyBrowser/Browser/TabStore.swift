@@ -174,7 +174,7 @@ final class TabStore {
         for store in Self.all { for tab in store.tabs(in: group) { store.close(tab) } }
         network.profiles.groups.removeAll { $0.id == group.id }
         network.apply()
-        await network.engine.removeData(for: group)
+        await network.engine.removeData(for: group, profileIDs: network.profiles.profiles.map(\.id))
     }
 
     /// Moves a tab into a group, or out of one (nil). The page opens again
@@ -433,13 +433,14 @@ final class TabStore {
                 tab.loseProfile(tab.profileID, movingTo: group.map { network.profiles.profile(for: $0).id } ?? network.profiles.defaultProfile.id)
             } else if let group = network.profiles.group(id: tab.groupID) {
                 // Group tabs follow the group's country (or the default).
-                tab.switchProfile(to: network.profiles.profile(for: group).id)
+                tab.switchProfile(to: network.profiles.profile(for: group).id, chosen: false)
                 if rebuildAll { tab.rebuildWebView() }
             } else if rebuildAll {
                 tab.rebuildWebView()
             } else {
                 tab.updateDirectRoute()
             }
+            tab.updateSiteRule()
         }
     }
 }

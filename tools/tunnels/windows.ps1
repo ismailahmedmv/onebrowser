@@ -118,6 +118,18 @@ try {
   Visit 'lab-tcp-reality' 'ruled.lab.test' 'A site with its own profile'
   Visit 'lab-socks5' 'unruled.lab.test' 'Another site'
 
+  # Everything the site's page loads goes along, in a tab that is direct otherwise.
+  Set-Network @('lab-tcp-reality') @{ rules = @(@{ site = 'probe-ruled.lab.test'; profileId = 'lab-tcp-reality' }, @{ site = 'gate-ruled.lab.test'; profileId = 'lab-tcp-reality' }) }
+  Visit 'direct' 'before.lab.test' 'A site without a rule'
+  $start = Probe 'ruled' 'lab-tcp-reality'
+  Only-Through 'lab-tcp-reality' $start '-ruled.lab.test' 'Every kind of request of a site with a rule'
+  # A tab that is open on its own way, and is sent to a site with a rule.
+  $start = Now
+  Open 'https://hop.lab.test/redirect?to=https%3A%2F%2Fgate-ruled.lab.test%2F'
+  Wait-For 40 { Events $start | Where-Object { $_.kind -eq 'http' -and $_.host -eq 'gate-ruled.lab.test' } } | Out-Null
+  Check ([bool](Events $start | Where-Object { $_.kind -eq 'http' -and $_.host -eq 'gate-ruled.lab.test' -and $_.exit -eq 'lab-tcp-reality' })) 'A redirect to a site with a rule moves the tab'
+  Only-Through 'lab-tcp-reality' $start 'gate-ruled.lab.test' 'A redirect to a site with a rule'
+
   Write-Host '--- Leaks'
   Set-Network @() @{}
   $open = Probe 'open' 'direct'

@@ -335,6 +335,22 @@ final class ProfileStore {
             .flatMap { profile(id: $0.profileId) }
     }
 
+    /// The profile a site rule puts a tab on when it opens a page on `host`,
+    /// or nil if the tab goes its own way, through the profile `own`. The whole
+    /// page goes through it, not only what comes from the site itself, so
+    /// nothing on the page sees the real address. `current` is what the tab is
+    /// on now by a rule. With `stays` it keeps that on sites without a rule:
+    /// while the page itself leads there (a sign-in, a payment, a redirect),
+    /// not the person. A rule to Direct covers the site's own addresses only,
+    /// as the engine does by itself: the rest of the page would lose its
+    /// protection.
+    func ruleAfter(host: String?, current: String?, own: String, stays: Bool) -> String? {
+        if unreadable { return current }
+        if let rule = ruleProfile(for: host), rule.usesProxy { return rule.id == own ? nil : rule.id }
+        guard stays, let current, profile(id: current) != nil, rules.contains(where: { $0.profileId == current }) else { return nil }
+        return current
+    }
+
     /// Whether any site always goes through a proxy, server or Tor.
     var rulesUseProxy: Bool {
         rules.contains { profile(id: $0.profileId)?.usesProxy == true }

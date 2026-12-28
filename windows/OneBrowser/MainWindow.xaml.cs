@@ -50,21 +50,24 @@ public sealed partial class MainWindow : Window
 
     /// <summary>Opens a tab. Private, country and group come from the caller (or the setting).</summary>
     public async Task<BrowserTab> NewTabAsync(string? url, bool isPrivate, string? countryId = null, string? groupId = null, bool select = true, int index = -1,
-        Microsoft.Web.WebView2.Core.CoreWebView2NewWindowRequestedEventArgs? asWindowFor = null, string? openerProfile = null, BrowserTab? opener = null)
+        Microsoft.Web.WebView2.Core.CoreWebView2NewWindowRequestedEventArgs? asWindowFor = null, BrowserTab? opener = null, string? ruleId = null)
     {
-        var tab = new BrowserTab(_services, isPrivate, countryId, groupId, openerProfile);
+        // A page's pop-ups and links stay where a site rule put the page.
+        ruleId = asWindowFor != null ? opener?.RuleId
+            : _services.Network.RuleAfter(url == null ? null : Site.HostOf(url), ruleId, countryId, groupId, stays: true);
+        var tab = new BrowserTab(_services, isPrivate, countryId, groupId, ruleId, opener);
         var item = new TabViewItem { Header = "New tab" };
         _tabs[item] = tab;
         if (index >= 0 && index <= Tabs.TabItems.Count) Tabs.TabItems.Insert(index, item); else Tabs.TabItems.Add(item);
         UpdateHeader(item, tab);
         tab.Changed += t => DispatcherQueue.TryEnqueue(() => OnTabChanged(item, t));
         tab.OpenInNewTab += (t, u) => DispatcherQueue.TryEnqueue(async () =>
-            await NewTabAsync(u, t.IsPrivate, t.CountryId, t.GroupId, select: true, index: Tabs.TabItems.IndexOf(item) + 1));
+            await NewTabAsync(u, t.IsPrivate, t.CountryId, t.GroupId, select: true, index: Tabs.TabItems.IndexOf(item) + 1, ruleId: t.RuleId));
         tab.NewWindowWanted += (t, e) =>
         {
             var deferral = e.GetDeferral();
             _ = NewTabAsync(null, t.IsPrivate, t.CountryId, t.GroupId, select: true, index: Tabs.TabItems.IndexOf(item) + 1,
-                asWindowFor: e, openerProfile: t.ProfileName, opener: t).ContinueWith(_ => DispatcherQueue.TryEnqueue(deferral.Complete));
+                asWindowFor: e, opener: t).ContinueWith(_ => DispatcherQueue.TryEnqueue(deferral.Complete));
         };
         tab.PopupBlocked += (t, u) => DispatcherQueue.TryEnqueue(() => ShowPopupBlocked(t, u));
         tab.OtherAppWanted += (t, e) =>
@@ -73,6 +76,13 @@ public sealed partial class MainWindow : Window
             DispatcherQueue.TryEnqueue(async () => await AskOtherAppAsync(t, uri));
         };
         tab.FullScreenChanged += (_, full) => DispatcherQueue.TryEnqueue(() => SetFullScreen(full));
+        tab.ViewReplaced += (t, old) =>
+        {
+            if (t != CurrentTab) return;
+            PageHost.Children.Remove(old);
+            PageHost.Children.Add(t.View);
+            CloseFind();
+        };
         HookFeatures(tab);
         if (select) Tabs.SelectedItem = item;
         try
@@ -109,7 +119,7 @@ public sealed partial class MainWindow : Window
         }
         else
         {
-            tab.Navigate(url);
+            tab.OpenFirst(url);
         }
         return tab;
     }
@@ -128,8 +138,8 @@ public sealed partial class MainWindow : Window
         }
         if (tab.IsPrivate)
             panel.Children.Add(new FontIcon { Glyph = "", FontSize = 12 });
-        var profile = _services.Network.EffectiveProfile(tab.CountryId, tab.GroupId);
-        if (tab.CountryId != null || group?.ProfileId != null)
+        var profile = tab.Route;
+        if (tab.CountryId != null || tab.RuleId != null || group?.ProfileId != null)
             panel.Children.Add(new TextBlock { Text = profile.Flag, FontSize = 12, VerticalAlignment = VerticalAlignment.Center });
         var hidden = IsLockedTab(tab);
         var title = hidden ? "Private tab" : tab.Title;
@@ -162,7 +172,7 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private async Task CloseLostTabsAsync(string user)
     {
-        var lost = _tabs.Where(kv => kv.Value.User == user).Select(kv => kv.Key).ToList();
+        var lost = _tabs.Where(kv => kv.Value.User == user || kv.Value.Views.Any(v => v.User == user)).Select(kv => kv.Key).ToList();
         if (lost.Count == 0) return;
         _services.Web.Forget(user);
         if (lost.Count == _tabs.Count)
@@ -199,7 +209,7 @@ public sealed partial class MainWindow : Window
         Tabs.TabItems.Remove(item);
         PageHost.Children.Remove(tab.View);
         // A pop-up shares its opener's private profile: delete it with the last tab using it.
-        if (tab.IsPrivate && !_tabs.Values.Any(t => t.IsPrivate && t.User == tab.User && t.ProfileName == tab.ProfileName))
+        if (tab.IsPrivate && !_tabs.Values.Any(t => t.IsPrivate && t.SharesPrivateData(tab)))
             tab.DeletePrivateData();
         tab.Close();
         if (Tabs.TabItems.Count == 0)
@@ -225,7 +235,7 @@ public sealed partial class MainWindow : Window
     {
         var tab = CurrentTab;
         var core = tab?.Core;
-        BackButton.IsEnabled = core?.CanGoBack == true;
+        BackButton.IsEnabled = tab?.CanGoBack == true;
         ForwardButton.IsEnabled = core?.CanGoForward == true;
         ReloadIcon.Glyph = tab?.IsLoading == true ? "" : "";
         var locked = IsLockedTab(tab);
@@ -238,7 +248,7 @@ public sealed partial class MainWindow : Window
         var shieldsUp = _services.Settings.BlockTrackers && _services.Settings.ShieldsUp(tab?.PageHost);
         ShieldIcon.Glyph = shieldsUp ? "" : "";
         ShieldCount.Text = tab?.BlockedOnPage.ToString() ?? "0";
-        var profile = tab == null ? _services.Network.Store.DefaultProfile : _services.Network.EffectiveProfile(tab.CountryId, tab.GroupId);
+        var profile = tab == null ? _services.Network.Store.DefaultProfile : tab.Route;
         CountryText.Text = profile.Kind == ProfileKind.Tor ? "🧅" : profile.Flag;
         ToolTipService.SetToolTip(CountryButton, "Going out through " + profile.Name);
         Title = tab == null ? "One Browser" : locked ? "Private tab - One Browser" : $"{tab.Title} - One Browser";
@@ -249,7 +259,7 @@ public sealed partial class MainWindow : Window
 
     // Toolbar
 
-    private void OnBackClick(object sender, RoutedEventArgs e) => CurrentTab?.Core?.GoBack();
+    private void OnBackClick(object sender, RoutedEventArgs e) => CurrentTab?.GoBack();
     private void OnForwardClick(object sender, RoutedEventArgs e) => CurrentTab?.Core?.GoForward();
 
     private void OnReloadClick(object sender, RoutedEventArgs e)
@@ -417,7 +427,7 @@ public sealed partial class MainWindow : Window
         _askingOtherApp = true;
         try
         {
-            var profile = _services.Network.EffectiveProfile(tab.CountryId, tab.GroupId);
+            var profile = tab.Route;
             var tor = profile.Kind == ProfileKind.Tor;
             var what = tab.IsPrivate ? "a private tab" : tor ? "a Tor tab" : "a tab going out through " + profile.Name;
             var dialog = new ContentDialog
@@ -456,7 +466,7 @@ public sealed partial class MainWindow : Window
         {
             Notice.IsOpen = false;
             if (_lastBlockedPopup != null && _popupTab != null)
-                _ = NewTabAsync(_lastBlockedPopup, _popupTab.IsPrivate, _popupTab.CountryId, _popupTab.GroupId);
+                _ = NewTabAsync(_lastBlockedPopup, _popupTab.IsPrivate, _popupTab.CountryId, _popupTab.GroupId, ruleId: _popupTab.RuleId);
         };
         var always = new Button { Content = "Always allow on this site", Margin = new Thickness(8, 0, 0, 0) };
         always.Click += (_, _) =>
@@ -511,7 +521,7 @@ public sealed partial class MainWindow : Window
         Key(VirtualKey.L, ctrl, () => { AddressBox.Focus(FocusState.Keyboard); AddressBox.SelectAll(); });
         Key(VirtualKey.F5, VirtualKeyModifiers.None, () => CurrentTab?.Core?.Reload());
         Key(VirtualKey.R, ctrl, () => CurrentTab?.Core?.Reload());
-        Key(VirtualKey.Left, VirtualKeyModifiers.Menu, () => CurrentTab?.Core?.GoBack());
+        Key(VirtualKey.Left, VirtualKeyModifiers.Menu, () => CurrentTab?.GoBack());
         Key(VirtualKey.Right, VirtualKeyModifiers.Menu, () => CurrentTab?.Core?.GoForward());
         Key(VirtualKey.Tab, ctrl, () => Step(1));
         Key(VirtualKey.Tab, ctrl | VirtualKeyModifiers.Shift, () => Step(-1));
@@ -525,11 +535,11 @@ public sealed partial class MainWindow : Window
 
     /// <summary>The cookie stores of the open normal (not private) tabs.</summary>
     public List<Microsoft.Web.WebView2.Core.CoreWebView2Profile> NormalProfiles() =>
-        _tabs.Values.Where(t => !t.IsPrivate && t.Core != null).Select(t => t.Core!.Profile).Distinct().ToList();
+        _tabs.Values.Where(t => !t.IsPrivate).SelectMany(t => t.Views).Select(v => v.Core.Profile).Distinct().ToList();
 
     /// <summary>The user names of the open normal tabs (their browsers' data folders).</summary>
     public HashSet<string> NormalTabUsers() =>
-        _tabs.Values.Where(t => !t.IsPrivate && t.Core != null && t.User != null).Select(t => t.User!).ToHashSet();
+        _tabs.Values.Where(t => !t.IsPrivate).SelectMany(t => t.Views).Select(v => v.User).OfType<string>().ToHashSet();
 
     private bool _shutDown, _shuttingDown;
 

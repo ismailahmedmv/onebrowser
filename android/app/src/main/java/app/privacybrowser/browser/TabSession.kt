@@ -9,6 +9,8 @@ data class SavedTab(
     val title: String = "",
     val countryId: String? = null,
     val groupId: String? = null,
+    /** The profile a site rule had put it on (AppNetwork.ruleAfter). */
+    val ruleId: String? = null,
 )
 
 /** The open tabs when the app last went to the background. */
@@ -21,7 +23,7 @@ data class SavedSession(val tabs: List<SavedTab>, val selected: Int?) {
         append("v1\t").append(selected ?: -1)
         for (tab in tabs) {
             append('\n')
-            append(listOf(tab.url, tab.title, tab.countryId.orEmpty(), tab.groupId.orEmpty()).joinToString("\t") { enc(it) })
+            append(listOf(tab.url, tab.title, tab.countryId.orEmpty(), tab.groupId.orEmpty(), tab.ruleId.orEmpty()).joinToString("\t") { enc(it) })
         }
     }
 
@@ -35,7 +37,7 @@ data class SavedSession(val tabs: List<SavedTab>, val selected: Int?) {
             val tabs = lines.drop(1).mapNotNull { line ->
                 val f = line.split('\t').map(::dec)
                 val url = f.getOrNull(0)?.takeIf { it.startsWith("https://") || it.startsWith("http://") } ?: return@mapNotNull null
-                SavedTab(url, f.getOrNull(1).orEmpty(), f.getOrNull(2)?.ifEmpty { null }, f.getOrNull(3)?.ifEmpty { null })
+                SavedTab(url, f.getOrNull(1).orEmpty(), f.getOrNull(2)?.ifEmpty { null }, f.getOrNull(3)?.ifEmpty { null }, f.getOrNull(4)?.ifEmpty { null })
             }
             if (tabs.isEmpty()) return null
             return SavedSession(tabs, selected?.takeIf { it < tabs.size })

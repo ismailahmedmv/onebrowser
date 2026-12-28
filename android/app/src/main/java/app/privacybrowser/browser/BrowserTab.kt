@@ -29,21 +29,35 @@ class AppQuestion(val site: String, val kind: String, internal val intent: Inten
     }
 }
 
+/**
+ * A page the tab left when a site rule took it to another WebView, for Back.
+ * [state] is the old WebView's history, or null to open [url] afresh.
+ */
+internal class Crossing(val url: String, val ruleId: String?, val state: android.os.Bundle?)
+
 /** One tab: its WebView and what the interface shows about it. */
 class BrowserTab(
     val id: Long,
     val isPrivate: Boolean,
-    /** The WebView profile that keeps this tab's data apart, if the device supports it. */
-    profileName: String?,
+    /** The WebView profile that keeps this tab's data apart, if the device supports it, while no site rule moves the tab. */
+    baseProfileName: String?,
     webView: WebView,
     /** The country profile this tab goes out through, or null for the default one. */
     countryId: String? = null,
     /** The tab group whose cookies and logins this tab shares, if any. */
     val groupId: String? = null,
+    ruleId: String? = null,
 ) {
-    /** The WebView profile that holds this tab's cookies and storage. Changes with the country. */
-    var profileName: String? = profileName
+    /** [profileName] without a site rule. Changes with the country. */
+    var baseProfileName: String? = baseProfileName
         internal set
+    /** The country profile a site rule put this tab on, or null (AppNetwork.ruleAfter). Read by the network thread too. */
+    var ruleId by mutableStateOf(ruleId)
+        internal set
+    /** The WebView profile that holds this tab's cookies and storage now. */
+    val profileName: String? get() = profileNameFor(baseProfileName, isPrivate, groupId, ruleId)
+    /** Where Back goes when this WebView has no page before this one. */
+    internal val crossings = ArrayDeque<Crossing>()
     var countryId by mutableStateOf(countryId)
     /** null follows the per-site setting; true or false is this tab's own choice. */
     var desktopChoice by mutableStateOf<Boolean?>(null)
@@ -143,7 +157,24 @@ class BrowserTab(
         get() = title.ifBlank { host?.let(Site::normalized) ?: if (isPrivate) "Private tab" else "New tab" }
 
     fun updateNavigation() {
-        canGoBack = webView.canGoBack()
+        canGoBack = webView.canGoBack() || crossings.isNotEmpty()
         canGoForward = webView.canGoForward()
+    }
+
+    companion object {
+        const val COUNTRY_PREFIX = "country-"
+        /** Between a private tab's or group's own WebView profile and the country a site rule took it to. */
+        const val RULE_INFIX = "-rule-"
+
+        /**
+         * The WebView profile for a tab on a site rule: the country's own for
+         * normal tabs, and one that belongs to the private tab or the group,
+         * so those keep their cookies to themselves.
+         */
+        fun profileNameFor(base: String?, isPrivate: Boolean, groupId: String?, ruleId: String?): String? = when {
+            ruleId == null -> base
+            isPrivate || groupId != null -> "$base$RULE_INFIX$ruleId"
+            else -> "$COUNTRY_PREFIX$ruleId"
+        }
     }
 }
