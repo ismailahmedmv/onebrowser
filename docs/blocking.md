@@ -64,7 +64,8 @@ The remote switches are `videoAds` for the first script and `youtube` for the se
   small reads and graphics calculations stay exact. It doesn't reach web workers.
 - `cookie-banners.js` presses "reject" in known consent tools, and elsewhere only in a
   box that talks about cookies and has nothing to type in. It never answers "Deny"
-  on a page where an app asks to use an account.
+  on a page where an app asks to use an account. If the pop-up stays, it presses
+  again, four times at most, and then hides a known tool's pop-up.
 
 `node tools/pagescripts/test.mjs` checks all four scripts in Chromium. After a change,
 run `sh tools/pagescripts/sync.sh` to copy them into the apps.

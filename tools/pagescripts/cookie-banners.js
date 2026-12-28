@@ -101,26 +101,40 @@
     return null;
   };
 
-  let done = false, hidden = null, waiting = 0;
+  // A press can come to nothing: the button may be there before the page's own
+  // script listens to it. So look again, and press again if it's still there.
+  const maxPresses = 4, pressGap = 1000;
+  let done = false, hidden = null, waiting = 0, presses = 0, pressedAt = 0;
+  // Returns whether a pop-up is still there.
   const attempt = () => {
     waiting = 0;
-    if (done) return;
+    if (done) return false;
     // A box this script has hidden can still be answered.
     if (hidden) hidden.disabled = true;
     const button = rejectButton();
-    if (button) {
-      done = true;
+    if (button && presses < maxPresses && Date.now() - pressedAt >= pressGap) {
+      presses++;
+      pressedAt = Date.now();
       button.click();
+      setTimeout(attempt, pressGap);
     }
     if (hidden) hidden.disabled = false;
+    return !!button;
   };
   const hide = () => {
-    if (done || hidden) return;
+    if (hidden) return;
     hidden = document.createElement('style');
     hidden.textContent = boxes.join(',') + '{display:none!important}' +
       'html.ot-sdk-overflow-hidden,body.ot-sdk-overflow-hidden,html.didomi-popup-open,body.didomi-popup-open,' +
       'body.qc-cmp-ui-showing,html.sp-message-open,body.cmpbox-overflow{overflow:auto!important;position:static!important}';
     (document.head || document.documentElement).appendChild(hidden);
+  };
+
+  // Hides what couldn't be answered. A pop-up answered just now gets a moment to close.
+  const settle = () => {
+    const stillThere = attempt();
+    if (stillThere && Date.now() - pressedAt < pressGap) setTimeout(settle, pressGap);
+    else if (stillThere || !presses) hide();
   };
 
   const start = () => {
@@ -133,9 +147,9 @@
     observer.observe(document.documentElement, { childList: true, subtree: true });
     // Pop-ups that were in the page all along and are only now shown.
     setTimeout(attempt, 1000);
-    setTimeout(() => { attempt(); hide(); }, 2500);
+    setTimeout(settle, 2500);
     // After 10 seconds, stop looking.
-    setTimeout(() => { attempt(); observer.disconnect(); done = true; }, 10000);
+    setTimeout(() => { if (attempt()) hide(); observer.disconnect(); done = true; }, 10000);
   };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
