@@ -157,16 +157,16 @@ func (e *engine) track(c net.Conn, add bool) {
 }
 
 // tunnel copies between the web view and the site until either is done, the
-// engine stops, or a new config sends this traffic another way. route is
+// engine stops, or this traffic has to go another way. route is
 // currentRoute's answer from before the site was dialled.
-func (e *engine) tunnel(c net.Conn, br *bufio.Reader, upstream net.Conn, user, host, route string) {
+func (e *engine) tunnel(c net.Conn, br *bufio.Reader, upstream net.Conn, user, host string, route route) {
 	e.track(upstream, true)
 	defer e.track(upstream, false)
-	r := &routedConn{user: user, host: host, key: route, close: func() { c.Close(); upstream.Close() }}
+	r := &routedConn{user: user, host: host, route: route, close: func() { c.Close(); upstream.Close() }}
 	e.routed.Store(r, struct{}{})
 	defer e.routed.Delete(r)
 	if r.closeIfMoved(e) {
-		return // the config changed while dialling
+		return // that happened while dialling
 	}
 	pipe(c, br, upstream)
 }
@@ -400,7 +400,7 @@ func (e *engine) handleHTTP(c net.Conn, br *bufio.Reader, in *headLimiter) {
 			}
 			transport, transportUser, transportCfg, transportMoves = e.forwardTransport(profile), profile, cfg, moves
 		}
-		if !e.forward(c, br, req, transport, profile) {
+		if !e.forward(c, br, req, transport, profile, moves) {
 			return
 		}
 		c.SetDeadline(time.Now().Add(idleTimeout))
@@ -476,7 +476,7 @@ var hopHeaders = []string{
 
 // forward relays one plain-HTTP request. It reports whether the connection
 // can take another request.
-func (e *engine) forward(c net.Conn, br *bufio.Reader, req *http.Request, t *http.Transport, profile string) bool {
+func (e *engine) forward(c net.Conn, br *bufio.Reader, req *http.Request, t *http.Transport, profile string, moves int64) bool {
 	if req.URL.Scheme != "http" || req.URL.Host == "" {
 		writeStatus(c, http.StatusBadRequest, "")
 		return false
@@ -498,9 +498,12 @@ func (e *engine) forward(c net.Conn, br *bufio.Reader, req *http.Request, t *htt
 	defer cancel()
 	req = req.WithContext(ctx)
 	host := req.URL.Hostname()
-	r := &routedConn{user: profile, host: host, key: e.currentRoute(profile, host), close: func() { cancel(); c.Close() }}
+	r := &routedConn{user: profile, host: host, route: e.currentRoute(profile, host), close: func() { cancel(); c.Close() }}
 	e.routed.Store(r, struct{}{})
 	defer e.routed.Delete(r)
+	if e.moves.Load() != moves {
+		return false // t may hold connections from before a closeRoute
+	}
 	// The sign-in deadline doesn't cover sending a big body.
 	c.SetDeadline(time.Time{})
 	if req.Body == http.NoBody {
