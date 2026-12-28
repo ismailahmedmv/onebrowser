@@ -23,8 +23,15 @@ those are used. Never pick a "larger runner" (labels such as `-xlarge` or
 `-large`): those always cost money. If this repo ever goes private again, its
 runs count against the account's free minutes.
 
-In this repo every workflow starts by hand (Actions tab > the workflow > Run
-workflow):
+`tools/ci.py` starts the ones that a change needs and reads the results. It needs
+only `gh` signed in:
+
+    tools/ci.py start      on the pushed branch: starts what its changes need
+    tools/ci.py result     passed or failed for each app, and why, in a few lines
+    tools/ci.py again RUN  repeats only the jobs that failed
+
+In this repo every workflow starts by hand, with that or in the Actions tab (the
+workflow > Run workflow):
 
 - **iPhone, iPad and Mac build:** builds the app, and runs its tests on an
   iPhone simulator, an iPad simulator and the Mac. The Mac waits for the other two,
@@ -36,7 +43,8 @@ workflow):
 - **Android build:** the app, unit tests, Android Lint, and UI tests on an emulator.
 - **Windows build:** the app and its tests, and starts the zip and the Store package.
 - **Checks:** the network engine, its libraries' known security problems, the
-  licence list and the page scripts.
+  licence list and the page scripts. With `real_sites` on, it also tries the cookie
+  pop-up script on real websites, in the engines of Safari and Chrome.
 - **Tunnel tests:** country profiles, Tor, private DNS and leaks in the real apps,
   against test servers that run in the same job. Run it after a change to the
   network engine, the profiles or Tor. It uses the real Tor network a little, so
