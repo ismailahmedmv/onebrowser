@@ -65,6 +65,11 @@ func TestRealTorCountries(t *testing.T) {
 		}
 	}()
 
+	for _, cmd := range []string{"GETINFO ns/all", "GETINFO ns/all", "GETINFO dir/status-vote/current/consensus-microdesc", "GETINFO" + strings.Repeat(" ip-to-country/185.220.101.11 ip-to-country/171.25.193.131", 150)} {
+		from := time.Now()
+		lines, err := ctrl.command(cmd)
+		t.Logf("%.60s: %d bytes in %v, %v", cmd, len(strings.Join(lines, "\n")), time.Since(from).Round(time.Millisecond), err)
+	}
 	from := time.Now()
 	countries, err := TorExitCountriesJSON()
 	t.Logf("countries after %v: %s %v", time.Since(from).Round(time.Millisecond), countries, err)
