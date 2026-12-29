@@ -429,7 +429,7 @@ func (c *torControl) read() {
 	if c.onEnd != nil {
 		defer c.onEnd()
 	}
-	r := bufio.NewReader(c.conn)
+	r := bufio.NewReaderSize(c.conn, 64<<10)
 	var reply []string
 	for {
 		line, err := r.ReadString('\n')
@@ -443,7 +443,10 @@ func (c *torControl) read() {
 			continue
 		}
 		if line[3] == '+' {
-			// A data block, ending with a line holding only ".".
+			// A data block, ending with a line holding only ".". The list
+			// of relays has tens of thousands of lines.
+			var block strings.Builder
+			block.WriteString(line)
 			for {
 				more, err := r.ReadString('\n')
 				if err != nil {
@@ -455,8 +458,10 @@ func (c *torControl) read() {
 				if more == "." {
 					break
 				}
-				line += "\n" + more
+				block.WriteString("\n")
+				block.WriteString(more)
 			}
+			line = block.String()
 		}
 		if strings.HasPrefix(line, "650") {
 			if line[3] == ' ' && c.onBootstrap != nil {

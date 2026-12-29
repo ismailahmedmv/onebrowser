@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -288,5 +289,31 @@ func TestStopTorWhileStarting(t *testing.T) {
 	}
 	if TorSocksPort() != 0 || strings.Contains(TorStatusJSON(), `"running":true`) {
 		t.Errorf("still looks running: %s", TorStatusJSON())
+	}
+}
+
+// Tor's list of relays is 2 MB in 40,000 lines. It mustn't hold up the
+// commands that wait behind it, least of all on a phone.
+func TestTorControlLongAnswer(t *testing.T) {
+	client, server := net.Pipe()
+	defer server.Close()
+	c := newTorControl(client, nil, nil, nil)
+	defer c.close()
+	line := strings.Repeat("x", 46)
+	const count = 40000
+	go func() {
+		bufio.NewReader(server).ReadString('\n')
+		io.WriteString(server, "250+ns/all=\r\n"+strings.Repeat(line+"\r\n", count)+".\r\n250 OK\r\n")
+	}()
+	start := time.Now()
+	got, err := c.command("GETINFO ns/all")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := len("ns/all=") + count*(len(line)+1); len(got) != 2 || len(got[0]) != want {
+		t.Fatalf("%d parts, the first %d bytes, want %d", len(got), len(got[0]), want)
+	}
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("reading it took %v", took)
 	}
 }
