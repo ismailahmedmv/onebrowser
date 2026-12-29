@@ -121,6 +121,26 @@ func TestRealTorCountries(t *testing.T) {
 		})
 	}
 	all.Wait()
+	// The setting for all of Tor counts from the moment it's changed.
+	for _, code := range []string{"de", "nl", "se", "nl", "de", "se", "de", "nl"} {
+		if err := TorSetOptions("ExitNodes {" + code + "}\nStrictNodes 1"); err != nil {
+			t.Fatal(err)
+		}
+		for range 3 {
+			ip, err := visit("tor")
+			if err != nil {
+				t.Logf("all of Tor in %s: %v", code, err)
+				continue
+			}
+			lines, _ := ctrl.command("GETINFO ip-to-country/" + ip)
+			_, country, _ := strings.Cut(strings.Join(lines[:1], ""), "=")
+			if country != code {
+				t.Errorf("all of Tor in %s: %s in %s", code, ip, country)
+			} else {
+				t.Logf("all of Tor in %s: %s", code, ip)
+			}
+		}
+	}
 	if ip, err := visit("tor-aq"); err == nil {
 		t.Errorf("Antarctica has no exit, but the page opened from %s", ip)
 	}
