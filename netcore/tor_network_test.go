@@ -391,8 +391,14 @@ func TestTorCountries(t *testing.T) {
 		s, _ := torExits.get(context.Background())
 		s.ctrl.close()
 		<-s.done
-		for _, id := range []string{"tor-nl", "tor-de"} {
-			if ip, err := visit(id); err != nil || countries[ip] != id[4:] {
+		// Without a tab that needs a country: Tor waits for the engine.
+		waitForTor(t, 5*time.Second, "a new connection", func() bool {
+			torExits.mu.Lock()
+			defer torExits.mu.Unlock()
+			return torExits.session != nil && torExits.session != s
+		})
+		for _, id := range []string{"tor", "tor-nl", "tor-de"} {
+			if ip, err := visit(id); err != nil || id != "tor" && countries[ip] != id[4:] {
 				t.Errorf("%s: %s, %v", id, ip, err)
 			}
 		}

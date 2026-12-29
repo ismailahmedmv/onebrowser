@@ -32,8 +32,8 @@ import (
 // It fails closed. A stream is only ever placed on a circuit that ends in its
 // country, a connection is given to the web view only after Tor has said that
 // this is the circuit it used, and with no such exit the page doesn't open.
-// If this control connection drops, Tor leaves streams waiting until they
-// time out.
+// If this control connection drops, Tor leaves streams waiting, so nothing
+// goes out another way, and the engine connects again.
 
 const (
 	// circuitLife is how long new connections join a circuit, as Tor's
@@ -135,12 +135,37 @@ func (c *countryExits) get(ctx context.Context) (*exitSession, error) {
 	if c.session != nil && !c.session.ended() {
 		return c.session, nil
 	}
+	return c.start(ctx)
+}
+
+// start opens the session that places streams. It is called with c.mu held.
+func (c *countryExits) start(ctx context.Context) (*exitSession, error) {
 	s, err := c.open(ctx,
 		"SETEVENTS CIRC STREAM SIGNAL CONF_CHANGED",
 		// Last, so that no stream waits before the events come.
 		"SETCONF __LeaveStreamsUnattached=1")
 	c.session = s
+	if err == nil {
+		go func() {
+			<-s.done
+			c.restart(s)
+		}()
+	}
 	return s, err
+}
+
+// restart opens a new session after s ended by itself. Tor still leaves all
+// streams unattached then, so without this every other Tor tab would hang too.
+func (c *countryExits) restart(s *exitSession) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.session != s {
+		return // Tor is gone, no country is needed, or there is a new one
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	// If it can't be opened, Tor itself is in trouble, and get tries again.
+	c.start(ctx)
 }
 
 // toAsk returns a session for questions only. Without an open one it makes one
