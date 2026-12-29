@@ -37,14 +37,8 @@ done
 
 RESULT=0
 (cd android && ./gradlew --no-daemon :app:connectedDebugAndroidTest) || RESULT=$?
-# What went wrong in each test that failed.
-(( RESULT == 0 )) || find android/app/build/outputs/androidTest-results -name '*.xml' -exec \
-  python3 -c '
-import sys, xml.etree.ElementTree as ET
-for path in sys.argv[1:]:
-    for case in ET.parse(path).iter("testcase"):
-        for bad in case.findall("failure") + case.findall("error"):
-            print("\n" + case.get("name") + ":", *(bad.text or "").splitlines()[:25], sep="\n  ")' {} +
+# How many tests passed, and what went wrong in each one that failed.
+python3 tools/junit_summary.py android/app/build/outputs/androidTest-results || true
 # A crash in the app itself, if there was one.
 "$ADB" logcat -d -b crash | tail -n 60 || true
 exit "$RESULT"

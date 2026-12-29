@@ -37,7 +37,9 @@ tabs. None of these has been measured on a device.
 | Reader View, Find on Page | Yes | Yes | Yes |
 | Desktop mode | Yes | Yes | Not needed |
 | Downloads | Yes | Yes | WebView2's own |
-| Several windows, menu bar, tab sidebar | iPad and Mac | No | No |
+| Several windows, menu bar | iPad and Mac | No | No |
+| Tab sidebar | iPad | No | No |
+| Tabs along the top | Mac | No | No |
 | Can be the default browser | Mac; iPhone and iPad once Apple allows it | Yes | Yes |
 
 More detail:
@@ -73,7 +75,7 @@ show how these behave:
   the private tabs lock, Reader View, downloads, signed lists, asking before
   another app opens, and being the default browser.
 - Android: the same list.
-- Mac: the whole app, with its Tor helper, windows, menus and sidebar.
+- Mac: the whole app, with its Tor helper, windows, menus and tab strip.
 - Mac, with a signed app: saving server passwords in the keychain. GitHub's Mac
   can't sign the app, so those four tests are skipped there.
 - Windows: the whole app. A build computer installs it, starts it and takes the
@@ -113,8 +115,10 @@ Take a line out when someone has tried it, and say here if it failed.
   still works.
 - On Android, a page can name other sites to look up ahead of time
   (`<link rel=dns-prefetch>`), and WebView asks the network's DNS for them, also
-  in a tab with a profile or Tor. The network sees the names, the sites see
-  nothing. WebView has no switch for it.
+  in a tab with a profile or Tor. The network sees the names. The sites don't
+  see the phone's address, but one that makes up such a name can see which DNS
+  server asks for it. WebView has no switch for it. WebKit in iOS 26 does the
+  same (seen on an iOS 26.5 simulator on 29 December 2026, not on 27.2).
 - A site rule covers that site's own addresses only. What its page loads from
   other addresses goes the tab's own way, so in a tab without a profile the
   site can still learn the real address through one of those.
@@ -123,9 +127,11 @@ Take a line out when someone has tried it, and say here if it failed.
   profile, so a site that offers nothing else shows no video. With only private
   DNS on, that player still asks the network's DNS.
 - On iPhone, iPad and Mac, WebKit may ask about passkeys that several sites
-  share (iOS 18) outside a tab's proxy or Tor. Nobody has measured this. Looking
-  up names ahead of time and WebTransport, the other two suspects, stayed inside
-  the proxy on an iPhone simulator on 27 December 2026.
+  share (iOS 18) outside a tab's proxy or Tor. Nobody has measured this.
+- WebKit's WebTransport goes around the proxy on some versions (seen on an iOS
+  26.5 simulator, not on 27.2; reported for 26.4 and 27.3), which shows the site
+  the real address. So the WebRTC guard takes it away in the same tabs. Web
+  workers still have it: a site made to find the real address could use that.
 - On Mac, an HTML file opens without the pictures and styles beside it: the App
   Sandbox lets the app read only the file the person opened.
 - `core/` is an early Rust skeleton that nothing uses.

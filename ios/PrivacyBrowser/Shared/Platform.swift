@@ -11,6 +11,10 @@ enum Platform {
         #endif
     }()
 
+    /// True where the window looks like a desktop browser's (DesktopLayout):
+    /// in the Mac app, and in the iPad app when it runs on a Mac.
+    static let hasDesktopLayout = isMac || ProcessInfo.processInfo.isiOSAppOnMac
+
     /// Whether people can make One Browser their default browser. On iPhone
     /// and iPad only with Apple's entitlement (DEFAULT_BROWSER in project.yml).
     static let canBeDefaultBrowser: Bool = {

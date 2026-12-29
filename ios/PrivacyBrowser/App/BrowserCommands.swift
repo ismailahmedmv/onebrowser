@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// The Mac menu bar, and keyboard shortcuts on iPad (hold Command to see them).
 /// Every item acts on the window in front.
@@ -25,11 +26,23 @@ struct BrowserCommands: Commands {
             Button("Open Location…") { window?.focusAddressRequest += 1 }
                 .keyboardShortcut("l")
                 .disabled(window == nil)
-            Divider()
+        }
+
+        // In the group that holds macOS's own Close, so this takes its place.
+        // UIKit leaves out a whole group when one shortcut in it is taken.
+        CommandGroup(replacing: .saveItem) {
             Button("Close Tab") { if let tab { store?.close(tab) } }
                 .keyboardShortcut("w")
                 .disabled(tab == nil)
+            Button("Close Window") { Self.closeWindow() }
+                .keyboardShortcut("w", modifiers: [.command, .shift])
+                .disabled(window == nil)
         }
+
+        // On Mac these come with Command-T (Show Fonts) and Option-Command-T
+        // (Hide Toolbar), which are for new tabs here.
+        CommandGroup(replacing: .textFormatting) {}
+        CommandGroup(replacing: .toolbar) {}
 
         CommandGroup(replacing: .appSettings) {
             Button("Settings…") { window?.showSettings = true }
@@ -38,12 +51,24 @@ struct BrowserCommands: Commands {
         }
 
         CommandGroup(after: .textEditing) {
+            // On Mac the shortcut is in DesktopLayout: here it would clash with
+            // macOS's own Find, which only goes after this menu is made.
             Button("Find on Page…") { tab?.findOnPage() }
-                .keyboardShortcut("f")
+                .keyboardShortcut(Platform.isMac ? nil : KeyboardShortcut("f"))
                 .disabled(tab?.url == nil)
         }
 
-        CommandGroup(after: .sidebar) {
+        CommandGroup(replacing: .sidebar) {
+            if !Platform.hasDesktopLayout {
+                Button(window?.sidebarVisible == true ? "Hide Tab Sidebar" : "Show Tab Sidebar") {
+                    withAnimation { window?.sidebarVisible.toggle() }
+                }
+                .keyboardShortcut("s", modifiers: [.command, .control])
+                .disabled(window == nil)
+            }
+            Button("Show All Tabs") { window?.openTabOverview() }
+                .keyboardShortcut("\\", modifiers: [.command, .shift])
+                .disabled(window == nil)
             Button("Bookmarks, History and Downloads") { window?.showLibrary = true }
                 .keyboardShortcut("y")
                 .disabled(window == nil)
@@ -53,17 +78,6 @@ struct BrowserCommands: Commands {
             }
             .keyboardShortcut("r", modifiers: [.command, .shift])
             .disabled(tab?.url == nil)
-        }
-
-        CommandGroup(replacing: .sidebar) {
-            Button(window?.sidebarVisible == true ? "Hide Tab Sidebar" : "Show Tab Sidebar") {
-                withAnimation { window?.sidebarVisible.toggle() }
-            }
-            .keyboardShortcut("s", modifiers: [.command, .control])
-            .disabled(window == nil)
-            Button("Show All Tabs") { window?.openTabOverview() }
-                .keyboardShortcut("\\", modifiers: [.command, .shift])
-                .disabled(window == nil)
             Divider()
             Button("Reload Page") { tab?.reload() }
                 .keyboardShortcut("r")
@@ -112,16 +126,23 @@ struct BrowserCommands: Commands {
         }
     }
 
+    private static func closeWindow() {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let scene = scenes.first(where: { $0.keyWindow?.isKeyWindow == true }) else { return }
+        UIApplication.shared.requestSceneSessionDestruction(scene.session, options: nil)
+    }
+
     private var zoom: Double { Double(tab?.webView.pageZoom ?? 1) }
 
     private func setZoom(_ value: Double) {
         tab?.webView.pageZoom = CGFloat(min(max(value, 0.5), 3))
     }
 
-    /// Tabs of the same kind as the one showing (private or normal), in order.
+    /// Tabs of the same kind as the one showing (private or normal), in the
+    /// order the window shows them.
     private var sameKindTabs: [BrowserTab] {
         guard let store else { return [] }
-        return tab?.isPrivate == true ? store.privateTabs : store.tabs
+        return tab?.isPrivate == true ? store.privateTabs : store.normalTabsInOrder
     }
 
     private func selectTab(offset: Int) {

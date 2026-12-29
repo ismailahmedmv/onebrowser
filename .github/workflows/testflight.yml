@@ -1,20 +1,28 @@
 name: TestFlight
 
-# Builds the iPhone and iPad app from main, runs its tests, and sends it to
-# TestFlight for testers in the team only. To start it: Actions tab > TestFlight >
+# Builds the iPhone and iPad app and the Mac app from main, runs their tests, and
+# sends both to TestFlight for testers in the team only. The iPhone and iPad go
+# first, all the way to Apple, and then the Mac. To start it: Actions tab > TestFlight >
 # Run workflow. The upload starts by itself when the tests have passed. Setting up:
 # MAINTENANCE.md, "TestFlight".
 #
-# The Apple key is in the environment "testflight". Only the last job can read it,
+# The Apple key is in the environment "testflight". Only the upload jobs can read it,
 # only after the tests, and only on main: not a pull request, a fork, or the jobs
 # that run other people's code.
 on:
   workflow_dispatch:
+    inputs:
+      app:
+        description: Which app to send
+        type: choice
+        options: [all, iPhone and iPad, Mac]
+        default: all
 
 permissions: {}
 
 concurrency:
-  group: testflight
+  # The Mac app doesn't have to wait for a phone build that is still in line.
+  group: testflight-${{ inputs.app }}
   cancel-in-progress: false
 
 jobs:
@@ -38,9 +46,10 @@ jobs:
           [[ $(gh api "$ENVIRONMENT/deployment-branch-policies" --jq '[.branch_policies[].name] | join(" ")') == main ]] ||
             stop "The environment testflight isn't limited to main."
 
-  tests:
+  phones:
     name: Build and test
     needs: guard
+    if: inputs.app != 'Mac'
     permissions:
       contents: read
       actions: read
@@ -49,8 +58,8 @@ jobs:
       archive: true
 
   upload:
-    name: Sign and upload
-    needs: tests
+    name: Sign and upload (iPhone and iPad)
+    needs: phones
     # The same Macs as in ios.yml. If none is free for 15 minutes the job is
     # cancelled: use "Re-run failed jobs".
     runs-on: xcode-27
@@ -59,7 +68,9 @@ jobs:
     permissions:
       contents: read
       actions: read
-    steps:
+    env:
+      APP: iPhone
+    steps: &upload
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -67,7 +78,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download "$GITHUB_RUN_ID" --name archive --dir "$RUNNER_TEMP"
+          gh run download "$GITHUB_RUN_ID" --name "archive-$APP" --dir "$RUNNER_TEMP"
           mkdir "$RUNNER_TEMP/tested"
           tar -xzf "$RUNNER_TEMP/archive.tar.gz" -C "$RUNNER_TEMP/tested"
       - name: Sign and send to TestFlight
@@ -76,3 +87,32 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: tools/upload_testflight.sh "$RUNNER_TEMP/tested/OneBrowser.xcarchive"
+
+  mac:
+    name: Build and test (Mac)
+    needs: [guard, phones, upload]
+    # Also when the phones failed: the Mac app has its own tests to pass, and the
+    # run stays red.
+    if: ${{ !cancelled() && needs.guard.result == 'success' && inputs.app != 'iPhone and iPad' }}
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/ios.yml
+    with:
+      device: Mac
+      archive: true
+
+  upload-mac:
+    name: Sign and upload (Mac)
+    needs: mac
+    if: ${{ !cancelled() && needs.mac.result == 'success' }}
+    # The same Xcode as the Mac job in ios.yml.
+    runs-on: macos-26
+    timeout-minutes: 30
+    environment: testflight
+    permissions:
+      contents: read
+      actions: read
+    env:
+      APP: Mac
+    steps: *upload

@@ -1,12 +1,12 @@
 import SwiftUI
 
-/// iPad and Mac add a tab sidebar beside the page; iPhone shows the page alone.
+/// iPad adds a tab sidebar beside the page; iPhone and Mac show BrowserView alone.
 struct ContentView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(WindowUI.self) private var ui
 
     var body: some View {
-        if sizeClass == .regular {
+        if sizeClass == .regular, !Platform.hasDesktopLayout {
             NavigationSplitView(columnVisibility: Binding(
                 get: { ui.sidebarVisible ? .all : .detailOnly },
                 set: { ui.sidebarVisible = $0 != .detailOnly }

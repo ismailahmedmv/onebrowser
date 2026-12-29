@@ -177,7 +177,7 @@ class Steps(unittest.TestCase):
         phones, mac = text.split("\n  app:\n")[1].split("\n  mac:\n")
         self.assertIn("""'["iPhone", "iPad"]'""", phones)
         self.assertNotIn("build_mac.sh", phones)
-        self.assertIn("needs: [engine, app]", mac)
+        self.assertIn("needs: [find, engine, app]", mac)
         self.assertIn("build_mac.sh", mac)
 
     def test_every_step_exists(self):

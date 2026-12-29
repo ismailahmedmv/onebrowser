@@ -1062,12 +1062,17 @@ class TabManager(
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
             // Also stops a page that was already open, Back, and a sleeping page that wakes.
             if (tab.routeBlocked || tab.held) return emptyResponse()
-            if (request.isForMainFrame) return checkPopup(request)
+            if (request.isForMainFrame) {
+                tab.openingUrl = request.url.toString()
+                return checkPopup(request)
+            }
             val host = request.url.host ?: return null
-            val page = tab.pageHost ?: return null
+            // In a new tab the page can ask for its first ads before onPageStarted says which page it is.
+            val pageUrl = tab.pageUrl ?: tab.openingUrl
+            val page = tab.pageHost ?: tab.openingUrl?.let { Uri.parse(it).host } ?: return null
             if (!settings.blockTrackersNow || !settings.shieldsUpNow(page, tab.isPrivate)) return null
             val url = request.url.toString()
-            if (!blocker.shouldBlock(url, host, request.requestHeaders.orEmpty(), tab.pageUrl, page)) return null
+            if (!blocker.shouldBlock(url, host, request.requestHeaders.orEmpty(), pageUrl, page)) return null
             countBlocked(tab, host)
             return emptyResponse()
         }
@@ -1127,13 +1132,17 @@ class TabManager(
             tab.isReader = tab.readerPending
             tab.readerPending = false
             tab.url = url
+            // What a new tab has counted by now belongs to this page.
+            val firstPage = tab.pageHost == null
             tab.pageHost = Uri.parse(url).host
             tab.pageUrl = url
             view.settings.javaScriptCanOpenWindowsAutomatically = !settings.popupsBlocked(tab.pageHost, tab.isPrivate)
             tab.isLoading = true
             tab.loadError = null
-            tab.blockedCount = 0
-            tab.blockedHosts.clear()
+            if (!firstPage) {
+                tab.blockedCount = 0
+                tab.blockedHosts.clear()
+            }
             tab.updateNavigation()
         }
 
@@ -1321,7 +1330,7 @@ class TabManager(
         const val WEBRTC_GUARD = """(() => {
   const names = ['RTCPeerConnection', 'webkitRTCPeerConnection', 'mozRTCPeerConnection', 'RTCDataChannel',
                  'RTCRtpSender', 'RTCRtpReceiver', 'RTCRtpTransceiver', 'RTCIceCandidate',
-                 'RTCIceTransport', 'RTCDtlsTransport', 'RTCSctpTransport', 'RTCSessionDescription'];
+                 'RTCIceTransport', 'RTCDtlsTransport', 'RTCSctpTransport', 'RTCSessionDescription', 'WebTransport'];
   // Kept from the start, because the page can replace them later.
   const { apply, defineProperty, getOwnPropertyDescriptor } = Reflect;
   const { has, add } = WeakSet.prototype;

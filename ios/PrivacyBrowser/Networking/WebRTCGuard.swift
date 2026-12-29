@@ -2,6 +2,8 @@ import WebKit
 
 /// Turns off WebRTC in tabs that use a proxy, server or Tor. WebRTC talks to
 /// other computers directly, which can show your real address to a site.
+/// WebTransport goes too: WebKit in iOS 26.4 to 26.6 and 27.3 opens it outside
+/// the proxy. A page's web workers still have it, as scripts can't get there.
 /// Frames a page makes itself are guarded too, since a fresh frame's window
 /// would otherwise hand WebRTC back. WebKit has no switch for WebRTC, so this
 /// is as close as an app can get, not a promise: a script that runs in the
@@ -13,7 +15,7 @@ enum WebRTCGuard {
     (() => {
       const names = ['RTCPeerConnection', 'webkitRTCPeerConnection', 'mozRTCPeerConnection', 'RTCDataChannel',
                      'RTCRtpSender', 'RTCRtpReceiver', 'RTCRtpTransceiver', 'RTCIceCandidate',
-                     'RTCIceTransport', 'RTCDtlsTransport', 'RTCSctpTransport', 'RTCSessionDescription'];
+                     'RTCIceTransport', 'RTCDtlsTransport', 'RTCSctpTransport', 'RTCSessionDescription', 'WebTransport'];
       // Kept from the start, because the page can replace them later.
       const { apply, defineProperty, getOwnPropertyDescriptor } = Reflect;
       const { has, add } = WeakSet.prototype;

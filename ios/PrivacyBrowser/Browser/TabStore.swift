@@ -151,6 +151,12 @@ final class TabStore {
 
     var ungroupedTabs: [BrowserTab] { tabs.filter { $0.groupID == nil } }
 
+    /// Normal tabs as the window shows them: those in no group, then each group's.
+    var normalTabsInOrder: [BrowserTab] { ungroupedTabs + network.profiles.groups.flatMap { tabs(in: $0) } }
+
+    /// The tabs in the Mac window's tab strip. Locked private tabs aren't.
+    var stripTabs: [BrowserTab] { normalTabsInOrder + (privateLocked ? [] : privateTabs) }
+
     /// Makes a group and opens its first tab.
     @discardableResult
     func createGroup(name: String, colour: TabGroup.Colour, profileID: String?) -> TabGroup {
@@ -298,6 +304,7 @@ final class TabStore {
     func close(_ tab: BrowserTab) {
         tab.close()
         let wasSelected = tab.id == selectedID
+        let neighbour = Platform.hasDesktopLayout ? neighbour(of: tab) : nil
         if tab.isPrivate {
             privateTabs.removeAll { $0.id == tab.id }
         } else {
@@ -311,8 +318,16 @@ final class TabStore {
             return
         }
         let sameKind = tab.isPrivate ? privateTabs : tabs
-        selectedID = sameKind.last?.id ?? tabs.last?.id
+        selectedID = neighbour?.id ?? sameKind.last?.id ?? tabs.last?.id
         if selectedID == nil { newDefaultTab() }
+    }
+
+    /// The tab of the same kind to its right, or at the end to its left. That's
+    /// the one a tab strip shows when this one closes.
+    func neighbour(of tab: BrowserTab) -> BrowserTab? {
+        let list = tab.isPrivate ? privateTabs : normalTabsInOrder
+        guard let index = list.firstIndex(where: { $0 === tab }), list.count > 1 else { return nil }
+        return list[index + 1 < list.count ? index + 1 : index - 1]
     }
 
     func closeAll(isPrivate: Bool) {

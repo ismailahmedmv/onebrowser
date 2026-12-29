@@ -16,7 +16,7 @@ on:
         description: Only these tests (for iPhone and iPad), such as PrivacyBrowserUITests/BrowserUITests
         default: ""
       archive:
-        description: iPhone and iPad only, and keep the unsigned app for TestFlight
+        description: Keep the unsigned app for TestFlight (all means iPhone and iPad here, ask for the Mac apart)
         type: boolean
         default: false
       device_tests:
@@ -42,7 +42,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # An engine that an earlier run built from the same code saves waiting for a Mac.
+  # What goes to TestFlight only takes one that was built from main's own commits.
+  find:
+    name: Is the engine there already?
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.find.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(tools/find_engine.sh "${{ inputs.intel && 'engine-intel' || 'engine' }}" ${{ inputs.archive && '--merged' || '' }})
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          if [[ $run ]]; then echo "From run $run"; else echo "Not there, so it is built"; fi
+
   engine:
+    needs: find
+    if: ${{ !cancelled() && needs.find.outputs.run == '' }}
     # Any Xcode will do for this part, and the Intel Macs are easier to get.
     runs-on: macos-26-intel
     timeout-minutes: 45
@@ -61,13 +81,17 @@ jobs:
       - run: tar -czf engine.tar.gz -C ios/Frameworks Onecore.xcframework
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: engine
+          name: ${{ inputs.intel && 'engine-intel' || 'engine' }}
           path: engine.tar.gz
-          retention-days: 1
+          # TestFlight uses this workflow twice in one run: phones, then the Mac.
+          overwrite: true
+          retention-days: 14
 
   app:
-    needs: engine
-    if: inputs.device != 'Mac' && inputs.device != 'real iPhone'
+    needs: [find, engine]
+    if: >-
+      !cancelled() && (needs.find.outputs.run != '' || needs.engine.result == 'success') &&
+      inputs.device != 'Mac' && inputs.device != 'real iPhone'
     strategy:
       fail-fast: false
       matrix:
@@ -86,8 +110,10 @@ jobs:
       - name: Get the network engine
         env:
           GH_TOKEN: ${{ github.token }}
+          RUN: ${{ needs.find.outputs.run || github.run_id }}
+          NAME: ${{ inputs.intel && 'engine-intel' || 'engine' }}
         run: |
-          gh run download "$GITHUB_RUN_ID" --name engine
+          gh run download "$RUN" --name "$NAME"
           mkdir -p ios/Frameworks
           tar -xzf engine.tar.gz -C ios/Frameworks
           tools/get_xcodegen.sh
@@ -113,7 +139,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: matrix.device == 'iPhone' && inputs.archive
         with:
-          name: archive
+          name: archive-iPhone
           path: archive.tar.gz
           if-no-files-found: error
           # Long enough to repeat a failed upload without building again.
@@ -121,22 +147,25 @@ jobs:
 
   mac:
     name: Mac
-    needs: [engine, app]
+    needs: [find, engine, app]
     # After the iPhone and iPad, also when one of them failed: the Mac's own result
     # is still worth having, and theirs keeps the run red.
     if: >-
-      !cancelled() && needs.engine.result == 'success' && !inputs.archive &&
-      (inputs.device == 'all' || inputs.device == 'Mac')
-    # As above.
-    runs-on: xcode-27
+      !cancelled() && (needs.find.outputs.run != '' || needs.engine.result == 'success') &&
+      (inputs.device == 'Mac' || inputs.device == 'all' && !inputs.archive)
+    # Not on xcode-27: the Mac app has no CTor and doesn't need it, and there it would
+    # stand in line with the phones.
+    runs-on: macos-26
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Get the network engine
         env:
           GH_TOKEN: ${{ github.token }}
+          RUN: ${{ needs.find.outputs.run || github.run_id }}
+          NAME: ${{ inputs.intel && 'engine-intel' || 'engine' }}
         run: |
-          gh run download "$GITHUB_RUN_ID" --name engine
+          gh run download "$RUN" --name "$NAME"
           mkdir -p ios/Frameworks
           tar -xzf engine.tar.gz -C ios/Frameworks
           tools/get_xcodegen.sh
@@ -146,12 +175,37 @@ jobs:
         run: tools/fetch_tor_mac.sh
       - name: Build and test on the Mac
         run: tools/build_mac.sh
+      - name: Click through the Mac window
+        run: tools/test_mac_ui.sh "$RUNNER_TEMP/pictures"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: mac-pictures
+          path: ${{ runner.temp }}/pictures
+          if-no-files-found: ignore
+          retention-days: 5
+      - name: Mac app for TestFlight (not signed by Apple)
+        if: inputs.archive
+        run: |
+          tools/archive_mac.sh "$RUNNER_TEMP/OneBrowser.xcarchive" $((100 + GITHUB_RUN_NUMBER))
+          tools/upload_testflight.sh --check "$RUNNER_TEMP/OneBrowser.xcarchive"
+          tar -czf archive.tar.gz -C "$RUNNER_TEMP" OneBrowser.xcarchive
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.archive
+        with:
+          name: archive-Mac
+          path: archive.tar.gz
+          if-no-files-found: error
+          # As above.
+          retention-days: 5
 
   # The test copy (ios/device-test.yml) and its tests for a real iPhone, not
   # signed. A Mac downloads it and runs test_on_iphone.sh from it.
   real-iphone:
-    needs: engine
-    if: inputs.device == 'real iPhone'
+    needs: [find, engine]
+    if: >-
+      !cancelled() && (needs.find.outputs.run != '' || needs.engine.result == 'success') &&
+      inputs.device == 'real iPhone'
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
@@ -159,8 +213,10 @@ jobs:
       - name: Get the network engine
         env:
           GH_TOKEN: ${{ github.token }}
+          RUN: ${{ needs.find.outputs.run || github.run_id }}
+          NAME: ${{ inputs.intel && 'engine-intel' || 'engine' }}
         run: |
-          gh run download "$GITHUB_RUN_ID" --name engine
+          gh run download "$RUN" --name "$NAME"
           mkdir -p ios/Frameworks
           tar -xzf engine.tar.gz -C ios/Frameworks
           tools/get_xcodegen.sh

@@ -23,24 +23,38 @@ those are used. Never pick a "larger runner" (labels such as `-xlarge` or
 `-large`): those always cost money. If this repo ever goes private again, its
 runs count against the account's free minutes.
 
-In this repo every workflow starts by hand (Actions tab > the workflow > Run
-workflow):
+`tools/ci.py` starts the ones that a change needs and reads the results. It needs
+only `gh` signed in:
+
+    tools/ci.py start      on the pushed branch: starts what its changes need
+    tools/ci.py result     passed or failed for each app, and why, in a few lines
+    tools/ci.py again RUN  repeats only the jobs that failed
+
+In this repo every workflow starts by hand, with that or in the Actions tab (the
+workflow > Run workflow):
 
 - **iPhone, iPad and Mac build:** builds the app, and runs its tests on an
   iPhone simulator, an iPad simulator and the Mac. The Mac waits for the other two,
   because GitHub's Macs are few and phones come first. A run of only the Mac
   (device: Mac) can't see other runs, so start it when no iPhone run is waiting.
+  The network engine isn't built again if a run of the last 14 days built it from
+  the same code (`tools/find_engine.sh`).
   GitHub's Intel Macs are often free sooner: they build the network engine, and
   with `intel` on also run the iPhone and iPad tests, on iOS 26. That's for a first
   look. It's slower, and some screen tests run out of time there.
 - **Android build:** the app, unit tests, Android Lint, and UI tests on an emulator.
 - **Windows build:** the app and its tests, and starts the zip and the Store package.
 - **Checks:** the network engine, its libraries' known security problems, the
-  licence list and the page scripts.
+  licence list and the page scripts. With `real_sites` on, it also tries the cookie
+  pop-up script on real websites, in the engines of Safari and Chrome.
 - **Tunnel tests:** country profiles, Tor, private DNS and leaks in the real apps,
   against test servers that run in the same job. Run it after a change to the
   network engine, the profiles or Tor. It uses the real Tor network a little, so
   a slow day there can fail it.
+
+- **Store screenshots:** the phone pictures for Google Play, taken in the real
+  Android app with made-up websites (`tools/screenshots`). Run it when the screens
+  change; the pictures are at the bottom of the run's page.
 
 They sign nothing with the store keys and upload nothing to a store. What they
 print and the builds they keep can be read by anyone.
@@ -95,8 +109,9 @@ release to the public.
 ## TestFlight
 
 **TestFlight** (Actions tab > TestFlight > Run workflow) builds the iPhone and
-iPad app from `main` and runs its tests on both simulators. If they all pass, one
-last job signs the app and sends it to TestFlight. Nobody has to approve it. It is
+iPad app from `main`, runs their tests, and signs and sends the app to TestFlight
+if they pass. Then it does the same for the Mac app, also when the phones failed. `app` sends only one of the two. On a Mac, TestFlight shows the Mac
+app once there is one; before that it offers the iPad app. Nobody has to approve it. It is
 free, and needs no Mac of your own.
 
 The build is for testers in the team only (`testFlightInternalTestingOnly`).
@@ -423,7 +438,8 @@ iPhone, iPad and Mac. Apple-silicon Macs only (macOS 14 or later).
 
 **Build:** `tools/build_mac.sh` (or `tools/build_mac.sh archive`). It fetches
 the engine and tor if missing, builds, runs the unit tests on the Mac and
-deletes its build folder afterwards.
+deletes its build folder afterwards. `tools/test_mac_ui.sh` then clicks through
+the window and measures its spacing.
 
 **What's Mac-specific, and where:**
 - `ios/project.yml`: `SUPPORTS_MACCATALYST`, device family 6 (Mac interface),
@@ -434,8 +450,9 @@ deletes its build folder afterwards.
   (required by the Mac App Store), network client and server (the engine
   listens on 127.0.0.1), ~/Downloads, uploads, camera, mic, location.
 - Menus and shortcuts: `App/BrowserCommands.swift`. Windows: `App/BrowserWindow.swift`
-  (each window has its own TabStore and its own saved-tabs file). Sidebar:
-  `Browser/TabSidebar.swift`. Downloads go to ~/Downloads (`DownloadStore.folder`).
+  (each window has its own TabStore and its own saved-tabs file). Layout:
+  `Browser/DesktopLayout.swift` and `DesktopTabStrip.swift`, also used when the
+  iPad app runs on a Mac. Downloads go to ~/Downloads (`DownloadStore.folder`).
 - App icon: `AppIcon-Mac-*.png` in the AppIcon set, made from AppIcon-1024.png.
 
 **Tor on Mac.** Tor.framework has no Mac Catalyst build, so on Mac the
