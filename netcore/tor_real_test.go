@@ -127,7 +127,8 @@ func TestRealTorCountries(t *testing.T) {
 	// The site resets a connection now and then.
 	visit := func(id string) (string, error) {
 		ip, err := once(id)
-		if err != nil && id != "tor-aq" {
+		for try := 0; try < 3 && err != nil && id != "tor-aq"; try++ {
+			time.Sleep(time.Second)
 			ip, err = once(id)
 		}
 		return ip, err
