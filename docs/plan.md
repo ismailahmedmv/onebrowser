@@ -37,7 +37,9 @@ tabs. None of these has been measured on a device.
 | Reader View, Find on Page | Yes | Yes | Yes |
 | Desktop mode | Yes | Yes | Not needed |
 | Downloads | Yes | Yes | WebView2's own |
-| Several windows, menu bar, tab sidebar | iPad and Mac | No | No |
+| Several windows, menu bar | iPad and Mac | No | No |
+| Tab sidebar | iPad | No | No |
+| Tabs along the top | Mac | No | No |
 | Can be the default browser | Mac; iPhone and iPad once Apple allows it | Yes | Yes |
 
 More detail:
@@ -73,7 +75,7 @@ show how these behave:
   the private tabs lock, Reader View, downloads, signed lists, asking before
   another app opens, and being the default browser.
 - Android: the same list.
-- Mac: the whole app, with its Tor helper, windows, menus and sidebar.
+- Mac: the whole app, with its Tor helper, windows, menus and tab strip.
 - Mac, with a signed app: saving server passwords in the keychain. GitHub's Mac
   can't sign the app, so those four tests are skipped there.
 - Windows: the whole app. A build computer installs it, starts it and takes the
