@@ -271,7 +271,8 @@ class TabManager(
     fun updateGroup(group: TabGroup) {
         val before = network.profiles.group(group.id) ?: return
         network.profiles.updateGroup(group)
-        network.profiles.turnTorOnFor(group.profileId)
+        // Not for a new name: Tor may be off on purpose.
+        if (before.profileId != group.profileId) network.profiles.turnTorOnFor(group.profileId)
         network.apply()
         if (before.profileId != group.profileId) {
             // Open connections keep their old route, so the group's tabs start afresh.

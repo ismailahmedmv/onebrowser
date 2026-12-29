@@ -172,8 +172,9 @@ final class TabStore {
 
     func updateGroup(_ group: TabGroup) {
         guard let index = network.profiles.groups.firstIndex(where: { $0.id == group.id }) else { return }
+        // Not for a new name: Tor may be off on purpose.
+        if network.profiles.groups[index].profileID != group.profileID { turnTorOn(for: group.profileID) }
         network.profiles.groups[index] = group
-        turnTorOn(for: group.profileID)
         applyNetworkChange()
     }
 

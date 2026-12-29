@@ -119,7 +119,8 @@ internal static class GroupsDialog
                 group = editing with { Name = n, Colour = colour, ProfileId = profileId };
                 store.UpdateGroup(group);
             }
-            store.TurnTorOnFor(profileId);
+            // Not for a new name: Tor may be off on purpose.
+            if (editing?.ProfileId != profileId) store.TurnTorOnFor(profileId);
             _ = services.Network.ApplyAsync();
             saved(group);
         }, accent: true));

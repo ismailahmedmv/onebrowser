@@ -162,8 +162,9 @@ func (r *routedConn) closeIfMoved(e *engine) bool {
 }
 
 // closeRoute closes the open connections that go out through profile id, so
-// that a web view makes new ones. "tor" stands for every Tor profile. One that is still being made is closed as
-// soon as it's there: it may have started on the old way out.
+// that a web view makes new ones. "tor" stands for every Tor profile. One that
+// is still being made is closed as soon as it's there: it may have started on
+// the old way out.
 func (e *engine) closeRoute(id string) {
 	var keys []string
 	e.mu.RLock()
