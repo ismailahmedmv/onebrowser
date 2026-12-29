@@ -575,9 +575,25 @@ class TunnelUiTest {
         waitFor(60) { "country" in text() || onTab { it.loadError } != null }
         // It says T1 for every Tor address, so RIPE is asked where that is.
         val ip = runCatching { JSONObject(text()) }.getOrNull()?.optString("ip").orEmpty()
-        val country = countryOf(ip)
-        say("      $what: ${answer.optString("IP")}, then $ip in $country ${onTab { it.loadError } ?: ""}")
+        val ripe = countryOf(ip)
+        val country = torCountry(ip) ?: ripe
+        say("      $what: ${answer.optString("IP")}, then $ip in $country, $ripe says RIPE ${onTab { it.loadError } ?: ""}")
         return ip to country
+    }
+
+    /**
+     * Where Tor's own country file puts an address, null if it isn't there.
+     * Exits are chosen by that file, and RIPE's differs for some addresses.
+     */
+    private fun torCountry(ip: String): String? {
+        val parts = ip.split(".").mapNotNull { it.toLongOrNull() }
+        if (parts.size != 4) return null
+        val number = parts.fold(0L) { sum, part -> sum * 256 + part }
+        val app = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        return app.assets.open("tor/geoip").bufferedReader().useLines { lines ->
+            lines.filter { !it.startsWith("#") }.map { it.split(",") }
+                .firstOrNull { it.size == 3 && number in it[0].toLong()..it[1].toLong() }?.get(2)
+        }
     }
 
     private fun countryOf(ip: String): String = runCatching {

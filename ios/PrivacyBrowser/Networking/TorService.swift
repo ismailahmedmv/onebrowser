@@ -36,6 +36,7 @@ final class TorService {
     @ObservationIgnored private var controller: TorController?
     /// Settings changed before Tor's control port answered, sent once it does.
     @ObservationIgnored private var pendingConfs: [(String, String)]?
+    @ObservationIgnored private var startTask: Task<Void, Never>?
     #else
     @ObservationIgnored private var engineTorStarted = false
     @ObservationIgnored private var statusTask: Task<Void, Never>?
@@ -195,7 +196,25 @@ final class TorService {
         })
         // Tor only sends these events once it's asked to.
         controller.listen(forEvents: ["STATUS_CLIENT"], completion: nil)
+        followStart(controller)
+    }
+
+    /// Asks where Tor is until it has connected. On a slow device an event or
+    /// an answer can be missed, and Tor would then seem to stay at 0%.
+    private func followStart(_ controller: TorController) {
+        startTask?.cancel()
         readStatus(controller)
+        startTask = Task { [weak self] in
+            while true {
+                try? await Task.sleep(for: .seconds(3))
+                guard let self, !Task.isCancelled else { return }
+                switch self.state {
+                case .off, .failed: return
+                case .ready where self.socksPort != 0: return
+                default: self.readStatus(controller, again: true)
+                }
+            }
+        }
     }
 
     private func bootstrapped(_ progress: Int, _ summary: String) {
@@ -209,11 +228,15 @@ final class TorService {
 
     /// Asks how far Tor has got (events only report what's new) and which
     /// port it listens on. The port changes when Tor is turned off and on.
-    private func readStatus(_ controller: TorController) {
+    private func readStatus(_ controller: TorController, again: Bool = false) {
         ask(controller, "status/bootstrap-phase") { [weak self] value in
             let progress = Self.bootstrapProgress(value)
             Task { @MainActor in
-                if let progress { self?.bootstrapped(progress, "") }
+                guard let self, let progress else { return }
+                // Asking again is only for what was missed.
+                if again, case .starting(let known, _) = self.state, known >= progress { return }
+                if again, self.state == .ready { return }
+                self.bootstrapped(progress, "")
             }
         }
         ask(controller, "net/listeners/socks") { [weak self] value in
@@ -222,6 +245,7 @@ final class TorService {
             let port = Int(first.trimmingCharacters(in: CharacterSet(charactersIn: "\"")).split(separator: ":").last ?? "") ?? 0
             Task { @MainActor in
                 guard let self else { return }
+                if again, port == self.socksPort { return }
                 self.socksPort = port
                 self.onSocksPortChange?(port)
             }
@@ -251,7 +275,7 @@ final class TorService {
                 guard let self else { return }
                 if success {
                     self.onRouteChange?()
-                    self.readStatus(controller)
+                    self.followStart(controller)
                 } else {
                     self.state = .failed(message ?? "Tor didn't accept the settings.")
                 }

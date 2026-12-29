@@ -327,9 +327,23 @@ final class TunnelTests: XCTestCase {
         let place = await answer(tab, "https://api.country.is/", "country")
         // It says T1 for every Tor address, so RIPE is asked where that is.
         let ip = place?["ip"] as? String ?? ""
-        let country = await countryOf(ip)
-        await say("      \(what): \(reply?["IP"] as? String ?? ""), then \(ip) in \(country)")
+        let ripe = await countryOf(ip), country = torCountry(ip) ?? ripe
+        await say("      \(what): \(reply?["IP"] as? String ?? ""), then \(ip) in \(country), \(ripe) says RIPE")
         return (ip, country)
+    }
+
+    /// Where Tor's own country file puts an address, nil if it isn't there.
+    /// Exits are chosen by that file, and RIPE's differs for some addresses.
+    private func torCountry(_ ip: String) -> String? {
+        let parts = ip.split(separator: ".").compactMap { UInt32($0) }
+        guard parts.count == 4, let text = (Bundle.main.url(forResource: "geoip", withExtension: nil, subdirectory: "Tor") ?? Bundle.main.url(forResource: "geoip", withExtension: nil))
+                  .flatMap({ try? String(contentsOf: $0, encoding: .utf8) }) else { return nil }
+        let number = parts.reduce(0) { $0 << 8 | $1 }
+        for line in text.split(separator: "\n") where !line.hasPrefix("#") {
+            let f = line.split(separator: ",")
+            if f.count == 3, let from = UInt32(f[0]), let to = UInt32(f[1]), from <= number, number <= to { return String(f[2]) }
+        }
+        return nil
     }
 
     private func countryOf(_ ip: String) async -> String {
