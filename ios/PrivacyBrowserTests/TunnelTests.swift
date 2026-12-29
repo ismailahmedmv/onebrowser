@@ -324,7 +324,12 @@ final class TunnelTests: XCTestCase {
     }
 
     private func torAddress(_ tab: BrowserTab, _ what: String) async -> (ip: String, country: String) {
-        let reply = await answer(tab, "https://check.torproject.org/api/ip", "IsTor")
+        var reply: [String: Any]?
+        // The site itself resets a connection now and then.
+        for attempt in 1...3 where reply == nil {
+            reply = await answer(tab, "https://check.torproject.org/api/ip", "IsTor")
+            if reply == nil { await say("      \(what): try \(attempt): \(tab.loadError ?? "no answer")") }
+        }
         await check(reply?["IsTor"] as? Bool == true, "\(what): the Tor Project says this is Tor \(tab.loadError ?? "")")
         let place = await answer(tab, "https://api.country.is/", "country")
         // It says T1 for every Tor address, so RIPE is asked where that is.

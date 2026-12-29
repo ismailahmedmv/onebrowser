@@ -563,9 +563,15 @@ class TunnelUiTest {
 
     /** What the Tor Project and a country lookup say about the tab's address. */
     private fun torAddress(what: String): Pair<String, String>? {
-        type("https://check.torproject.org/api/ip")
-        waitFor(60) { "IsTor" in text() || onTab { it.loadError } != null }
-        val answer = runCatching { JSONObject(text()) }.getOrNull()
+        var answer: JSONObject? = null
+        // The site itself resets a connection now and then.
+        for (attempt in 1..3) {
+            type("https://check.torproject.org/api/ip")
+            waitFor(60) { "IsTor" in text() || onTab { it.loadError } != null }
+            answer = runCatching { JSONObject(text()) }.getOrNull()
+            if (answer != null) break
+            say("      $what: try $attempt: ${onTab { it.loadError }}")
+        }
         if (answer == null) {
             check(false, "$what: check.torproject.org didn't answer (${onTab { it.loadError }})")
             return null
