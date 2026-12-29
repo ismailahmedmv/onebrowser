@@ -136,6 +136,32 @@ public sealed class NetworkStoreTests
         Assert.AreEqual(CountryProfile.TorId, (string?)config["aliases"]!["group-g1"]);
     }
 
+    [TestMethod]
+    public void GroupsCanEachHaveATorCountry()
+    {
+        var folder = NewFolder();
+        var store = new NetworkStore(folder, new XorSealer());
+        store.AddGroup(new TabGroup("g1", "Shops", ProfileId: "tor-de"));
+        store.AddGroup(new TabGroup("g2", "News", ProfileId: "tor-nl"));
+        // With Tor off too: a group mustn't fall back to the default.
+        Assert.IsFalse(store.Prefs.TorEnabled);
+        Assert.AreEqual("tor-de", store.ProfileFor(store.Group("g1")!).Id);
+        Assert.AreEqual("DE", store.ProfileFor(store.Group("g1")!).Country);
+        var config = JsonNode.Parse(store.EngineConfig("0123456789abcdef0123", 9150, [], null))!.AsObject();
+        Assert.AreEqual("tor-de", (string?)config["aliases"]!["group-g1"]);
+        Assert.AreEqual("tor-nl", (string?)config["aliases"]!["group-g2"]);
+        Assert.AreEqual(0, (int?)config["torSocksPort"]);
+        foreach (var id in new[] { null, "tor", "tor-", "tor-d", "tor-deu", "tor-D1", "direct" })
+            Assert.IsNull(CountryProfile.TorCountry(id), id);
+        CollectionAssert.AreEqual(new[] { "direct", "tor-de" }, store.Choices("tor-de").Select(p => p.Id).ToArray());
+        store.TurnTorOnFor("tor-de");
+        Assert.IsTrue(store.Prefs.TorEnabled);
+
+        var known = TorExitCountry.List(JsonNode.Parse("[{\"code\":\"de\",\"exits\":600},{\"code\":\"fi\",\"exits\":3}]"));
+        CollectionAssert.AreEquivalent(new[] { "DE", "FI" }, known.Select(c => c.Code).ToArray());
+        Assert.IsTrue(TorExitCountry.List(null).Count > 100);
+    }
+
     private sealed class BrokenSealer : ISealer
     {
         public byte[] Seal(byte[] plain) => plain;
