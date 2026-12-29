@@ -79,14 +79,14 @@ Actions tab > **Release for testers** > Run workflow, type the version, such as
 
 That is all. No step waits for a person:
 
-1. It writes the version into every app and commits that to `main`.
+1. It writes the version and the build number into every app and commits that to `main`.
 2. It runs **Checks**. If one fails, nothing is built.
 3. It builds and tests the phone apps, side by side. The iPhone and iPad app goes to
    TestFlight and the Android app to Google Play's internal testing, each as soon as
    its own tests pass. When both have ended, the Windows app follows, also if one of
    them failed. It stays in its run as a package, because the
    Microsoft Store has no testers' track that works before the first release.
-4. When everything passed, it puts the tag `v0.3.0` on the commit.
+4. When everything passed, it puts the tag `v0.3.0-1` on the commit (version 0.3.0, build 1).
 
 The run's page then has a report: what passed, what to know, and what changed since
 the last version. The whole thing takes an hour or two. It is free, and it can't
@@ -94,17 +94,31 @@ release to the public.
 
 - **Something failed, or it took too long:** fix it on `main` if need be, and start
   the same version again. It repeats only what failed, or everything if `main` has
-  changed. If GitHub had no free Mac, it tries again by itself.
+  changed: then as the next build, if a store may have the last one. If GitHub had no free Mac, it tries again by itself.
 - **To see what it would do:** tick "Only say what would happen", or add `--dry-run`.
 - **Without Google Play:** take the tick away, or add `--no-play`. The first upload
   to Google Play is never part of a release: start **Google Play testing** by hand
   for that one (below).
-- **Windows numbers:** the Store takes no version that starts with 0, so its package
-  is one higher in the first part: 0.3.0 is 1.3.0.0 there, and 1.0.0 is 2.0.0.0. The
-  app itself says 0.3.0.
+- **Only one app:** choose it under "Which app to send", or add `--only TestFlight`.
+  Such a release gets no tag.
 - **To add a step,** such as a security review or a full test: make it a workflow
   that fails when something is wrong, and add one line to `BEFORE` in
   `tools/release/release.py`. Take its name out of `NOT_YET` there.
+
+### Version and build numbers
+
+Builds are counted from 1 for each version: 0.3.0 (1), 0.3.0 (2), then 0.4.0 (1).
+Every app shows that in its settings. The release sets it, so there is nothing to
+do by hand. Some stores want a number that never goes back, and get one beside it:
+
+| Where | 0.3.0 (1) is there | Why |
+| --- | --- | --- |
+| TestFlight, iPhone and iPad | 0.3.0 (1) | Apple lets a new version start again at 1 |
+| TestFlight, Mac | 0.3.0 (105), for example | [Mac builds have to go up across versions](https://developer.apple.com/library/archive/technotes/tn2420/_index.html). 100 + the number of the TestFlight run |
+| Play Console | release "0.3.0 (1)", version code 102, for example | [Each version code has to be higher](https://developer.android.com/studio/publish/versioning). 100 + the number of the Google Play testing run. Google Play shows people only 0.3.0 |
+| Microsoft Store package | 1.3.1.0 | [No version may start with 0, and the last part is the Store's](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/app-package-requirements): first part + 1, third part x 100 + build |
+
+Version 0.2.0 still had the old numbers, up to 103.
 
 ## TestFlight
 
@@ -145,9 +159,8 @@ Admin key can change everything in the team's App Store Connect, so if it ever
 gets out, revoke it there at once and make a new one. No certificate or profile
 is needed: Apple keeps those and signs with them.
 
-GitHub's builds are numbered from 101. If Apple says a build number was used
-when you upload from a Mac, raise `CURRENT_PROJECT_VERSION` in `ios/project.yml`
-above the number that TestFlight shows.
+Started by itself, it sends the version and build that `main` has, and stops at once
+if TestFlight already has that one for iPhone. **Release for testers** counts on.
 
 Apple asks about encryption for every build. The app answers it:
 `ITSAppUsesNonExemptEncryption` is false in both `Info.plist` files, because it uses
@@ -214,7 +227,7 @@ Google keeps (Play App Signing). If the upload key ever gets out, ask for a new 
 in Play Console > Test and release > App integrity > Play app signing > Request
 upload key reset.
 
-GitHub's builds are numbered from 101. Google Play takes only higher numbers than
+GitHub's version codes go up from 101. Google Play takes only higher numbers than
 it has had, so if you upload from a Mac after that, raise `versionCode` in
 `android/app/build.gradle.kts` above the number Play Console shows.
 

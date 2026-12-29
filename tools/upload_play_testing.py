@@ -120,6 +120,12 @@ def look_inside(bundle: Path) -> tuple[int, str]:
     return code, version
 
 
+def short_build() -> str:
+    """The build number people see: 1 in 0.3.0 (1). The version code only ever goes up."""
+    gradle = Path(__file__).resolve().parents[1] / "android/app/build.gradle.kts"
+    return re.search(r"val shortBuild = (\d+)", gradle.read_text(encoding="utf-8"))[1]
+
+
 # Signing
 
 
@@ -250,7 +256,7 @@ def publish(bundle: Path, code: int, version: str, token: str):
 
         def release(status: str, *options: str):
             http("PUT", f"{GOOGLE}{here}/tracks/{track}", token, {"track": track, "releases": [
-                {"name": f"{version} ({code})", "status": status, "versionCodes": [str(code)]}]})
+                {"name": f"{version} ({short_build()})", "status": status, "versionCodes": [str(code)]}]})
             # Never pull back something Google is reviewing. Changes that are ready in Play
             # Console go to review with this, whatever is asked here (MAINTENANCE.md).
             query = "&".join(("changesInReviewBehavior=ERROR_IF_IN_REVIEW", *options))

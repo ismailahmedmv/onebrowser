@@ -14,11 +14,17 @@ tests pass. When every app is ready, the
 commit gets the tag v0.3.0. No step waits for a person, and nothing here can
 reach a public store.
 
+Builds are counted from 1 for each version: 0.3.0 (1), 0.3.0 (2), 0.4.0 (1). Every
+app says the same. Some stores need a number that never goes back, and get another
+one that people don't see in the app (MAINTENANCE.md, "Version and build numbers").
+
 Stopped or failed? Start the same version again. What passed isn't repeated: only
-the failed parts run, or everything if main has changed since.
+the failed parts run. If main has changed since, everything runs, as the next build
+if a store may have the last one.
 """
 
 import argparse
+import base64
 import json
 import os
 import re
@@ -58,6 +64,8 @@ OTHERS = {
     "Windows": "windows.yml",
 }
 PLAY, ANDROID = "play-testing.yml", "android.yml"
+UPLOADS = ("testflight.yml", PLAY)
+USE_THE_BUTTON = 'Start "Release for testers" instead, which gives every build its number.'
 # Planned, not made yet. The report says so, so that nobody thinks they were done.
 NOT_YET = (
     "security review of what changed (before the builds)",
@@ -73,18 +81,35 @@ class Stop(Exception):
 # The version
 
 
-def windows_version(version: str) -> str:
-    """The Store refuses a version that starts with 0, and keeps the fourth part."""
-    major, minor, patch = version.split(".")
-    return f"{int(major) + 1}.{minor}.{patch}.0"
+# Builds 1 to 103 went to stores up to this version, and Apple takes only higher ones for it.
+OLD_NUMBERS = "0.2.0"
 
 
-# File, what is around the version, and how it is written there.
+def windows_version(version: str, build: int) -> str:
+    """The Store refuses a version that starts with 0, keeps the fourth part for itself,
+    and takes each version once. So the third part holds the build too."""
+    major, minor, patch = number(version)
+    return f"{major + 1}.{minor}.{patch * 100 + build}.0"
+
+
+def just_version(version: str, build: int) -> str:
+    return version
+
+
+def just_build(version: str, build: int) -> str:
+    return str(build)
+
+
+# File, what is around the number, and how it is written there.
+VERSION_PLACE = ("ios/project.yml", r'(MARKETING_VERSION: ")([^"]+)(")', just_version)
+BUILD_PLACE = ("ios/project.yml", r'(ONEBROWSER_BUILD: ")([^"]+)(")', just_build)
 PLACES = (
-    ("ios/project.yml", r'(MARKETING_VERSION: ")([^"]+)(")', str),
-    ("android/app/build.gradle.kts", r'(versionName = ")([^"]+)(")', str),
-    ("netcore/mobile.go", r'(const Version = ")([^"]+)(")', str),
-    ("windows/Directory.Build.props", r"(<Version>)([^<]+)(</Version>)", str),
+    VERSION_PLACE,
+    BUILD_PLACE,
+    ("android/app/build.gradle.kts", r'(versionName = ")([^"]+)(")', just_version),
+    ("android/app/build.gradle.kts", r"(val shortBuild = )(\d+)()", just_build),
+    ("netcore/mobile.go", r'(const Version = ")([^"]+)(")', just_version),
+    ("windows/Directory.Build.props", r"(<Version>)([^<]+)(</Version>)", lambda version, build: f"{version}.{build}"),
     ("windows/OneBrowser/Package.appxmanifest", r'(<Identity [^>]*\bVersion=")([^"]+)(")', windows_version),
 )
 
@@ -93,36 +118,75 @@ def number(version: str) -> tuple[int, ...]:
     return tuple(int(part) for part in version.split("."))
 
 
-def set_version(root: Path, version: str) -> list[str]:
-    """Writes the version everywhere; returns the files that changed."""
-    texts = {}
+def set_version(root: Path, version: str, build: int) -> list[str]:
+    """Writes both numbers everywhere; returns the files that changed."""
+    old = {name: (root / name).read_text(encoding="utf-8") for name, *_ in PLACES}
+    new = dict(old)
     for name, pattern, form in PLACES:
-        text = (root / name).read_text(encoding="utf-8")
-        new, found = re.subn(pattern, lambda m, form=form: m[1] + form(version) + m[3], text)
+        new[name], found = re.subn(pattern, lambda m, form=form: m[1] + form(version, build) + m[3], new[name])
         if found != 1:
-            raise Stop(f"{name} has the version in {found} places instead of one. Correct PLACES in tools/release/release.py.")
-        if new != text:
-            texts[name] = new
-    for name, text in texts.items():
-        (root / name).write_text(text, encoding="utf-8")
-    return list(texts)
+            raise Stop(f"{name} has {pattern} in {found} places instead of one. Correct PLACES in tools/release/release.py.")
+    changed = [name for name in old if new[name] != old[name]]
+    for name in changed:
+        (root / name).write_text(new[name], encoding="utf-8")
+    return changed
 
 
-def current_version(root: Path) -> str:
-    name, pattern, _ = PLACES[0]
-    found = re.search(pattern, (root / name).read_text(encoding="utf-8"))
-    if not found:
-        raise Stop(f"{name} has no version.")
-    return found[2]
+def read_version(text: str) -> tuple[str, int]:
+    """Version and build in the text of ios/project.yml. Build 0 if it is from before builds were counted like this."""
+    version, build = re.search(VERSION_PLACE[1], text), re.search(BUILD_PLACE[1], text)
+    if not version:
+        raise Stop(f"{VERSION_PLACE[0]} has no version.")
+    return version[2], int(build[2]) if build else 0
 
 
-def check_version(version: str, current: str, tags: list[str]):
-    if not re.fullmatch(r"(0|[1-9]\d{0,3})(\.(0|[1-9]\d{0,3})){2}", version):
+def current_version(root: Path) -> tuple[str, int]:
+    return read_version((root / VERSION_PLACE[0]).read_text(encoding="utf-8"))
+
+
+def check_version(version: str, current: str):
+    if not re.fullmatch(r"(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,2})", version) or number(version)[2] > 600:
         raise Stop(f"{version!r} isn't a version. It has three numbers, such as 0.3.0.")
-    if f"v{version}" in tags:
-        raise Stop(f"Testers already have {version}. Choose a higher version.")
     if number(version) < number(current):
         raise Stop(f"{version} is lower than {current}, the version in the apps now.")
+    if number(version) <= number(OLD_NUMBERS):
+        raise Stop(f"{OLD_NUMBERS} has builds with the old, higher numbers. Choose a higher version.")
+
+
+def may_be_in_a_store(github, run: dict) -> bool:
+    """Whether this run got as far as sending a build, or still can."""
+    return run["status"] != "completed" or any(
+        job["name"].startswith("Sign and upload") and job["conclusion"] in ("success", "failure")
+        for job in github.jobs(run["id"]))
+
+
+def next_build(github, version: str, current: tuple[str, int], head: str, since: list[str]) -> int:
+    """The build number for this commit. `since` is every commit since the current number
+    was written, the newest included. A number that no store can have is used again, so
+    that testers see no gaps."""
+    if version != current[0]:
+        return 1
+    build = current[1]
+    sent = [run for workflow in UPLOADS for run in github.runs(workflow, "per_page=30") if run["head_sha"] in since]
+    # The same commit is the same build: what is missing of it is still to be done.
+    if any(run["head_sha"] == head for run in sent) or not any(may_be_in_a_store(github, run) for run in sent):
+        return build
+    if build >= 99:
+        raise Stop(f"{version} has had 99 builds. Choose a higher version.")
+    return build + 1
+
+
+def check_number(github, own_run: int, current: tuple[str, int]):
+    """For testflight.yml, before hours of building: Apple takes a number once in each version."""
+    if number(current[0]) <= number(OLD_NUMBERS):
+        raise Stop(f"{current[0]} can't get another iPhone build. {USE_THE_BUTTON}")
+    for earlier in github.runs("testflight.yml", "per_page=30"):
+        if earlier["id"] == own_run or not any(
+                job["name"].startswith("Sign and upload") and "(Mac)" not in job["name"] and job["conclusion"] == "success"
+                for job in github.jobs(earlier["id"])):
+            continue
+        if read_version(github.file(VERSION_PLACE[0], earlier["head_sha"])) == current:
+            raise Stop(f"TestFlight already has {current[0]} ({current[1]}). {USE_THE_BUTTON}")
 
 
 # Git and GitHub
@@ -167,6 +231,9 @@ class GitHub:
 
     def jobs(self, number: int) -> list[dict]:
         return self.patient(f"actions/runs/{number}/jobs?per_page=100")["jobs"]
+
+    def file(self, path: str, commit: str) -> str:
+        return base64.b64decode(self.patient(f"contents/{path}?ref={commit}")["content"]).decode()
 
     def start(self, workflow: str, inputs: dict | None = None) -> int:
         answer = self.call(f"actions/workflows/{workflow}/dispatches", "POST",
@@ -267,9 +334,9 @@ class Release:
                 self.say(f"{name}: {after['conclusion']}")
         return runs
 
-    def build(self, phones: dict[str, str]) -> dict[str, dict]:
+    def build(self, phones: dict[str, str], others: dict[str, str]) -> dict[str, dict]:
         """The phone apps, and when those have ended the others."""
-        return self.finish(phones) | self.finish(OTHERS)
+        return self.finish(phones) | self.finish(others)
 
 
 def phones(github, play: bool) -> tuple[dict[str, str], str]:
@@ -293,9 +360,9 @@ def changes(tags: list[str]) -> list[str]:
             if not line.startswith("Version ")]
 
 
-def report(version: str, runs: dict[str, dict], notes: list[str], changed: list[str]) -> str:
+def report(version: str, build: int, runs: dict[str, dict], notes: list[str], changed: list[str]) -> str:
     done = all(item["conclusion"] == "success" for item in runs.values())
-    lines = [f"# One Browser {version}: {'ready for testers' if done else 'not finished'}", ""]
+    lines = [f"# One Browser {version} ({build}): {'ready for testers' if done else 'not finished'}", ""]
     for name, item in runs.items():
         result = {"success": "passed"}.get(item["conclusion"], item["conclusion"])
         lines.append(f"- {name}: [{result}]({item['html_url']})" if item["html_url"] else f"- {name}: {result}")
@@ -311,79 +378,107 @@ def about(notes: list[str], changed: list[str]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def notes(version: str, android: str) -> list[str]:
+def notes(version: str, build: int, android: str) -> list[str]:
     found = [android] if android else []
     keys = (ROOT / "lists/list-keys.txt").read_text(encoding="utf-8")
     if not re.search(r"^[A-Za-z0-9+/]+=*$", keys, re.MULTILINE):
         found.append('The apps have no list keys yet, so phishing warnings don\'t work (MAINTENANCE.md, "Signed lists").')
-    found.append(f"The Windows app calls itself {version}, and its Store package {windows_version(version)}, because the "
-                 "Store takes no version that starts with 0. The package is in the Windows run, for 7 days.")
+    found.append(f"Every app calls itself {version} ({build}). TestFlight on a Mac and Play Console also have a number that "
+                 f"only goes up, and the Windows package is {windows_version(version, build)}, because the stores want it so.")
+    found.append("The Windows package is in the Windows run, for 7 days.")
     found.append("Not part of a release yet: " + "; ".join(NOT_YET) + ".")
     return found
 
 
 def tags() -> list[str]:
-    """Newest version first."""
-    names = [name for name in run("git", "tag", "--list", "v*").splitlines() if re.fullmatch(r"v\d+\.\d+\.\d+", name)]
-    return sorted(names, key=lambda name: number(name[1:]), reverse=True)
+    """Newest first, such as v0.3.0-2: version 0.3.0, build 2."""
+    names = [name for name in run("git", "tag", "--list", "v*").splitlines() if re.fullmatch(r"v\d+\.\d+\.\d+-\d+", name)]
+    return sorted(names, key=lambda name: number(name[1:].replace("-", ".")), reverse=True)
 
 
-def release(version: str, play: bool, dry_run: bool) -> int:
+def since_last_number() -> list[str]:
+    """Every commit since the one that wrote the current build number, that one included."""
+    written = run("git", "log", "-1", "--format=%H", "-G", "ONEBROWSER_BUILD: ", "--", BUILD_PLACE[0])
+    return [written, *run("git", "rev-list", f"{written}..HEAD").splitlines()] if written else []
+
+
+def only_these(steps: dict[str, str], only: str) -> dict[str, str]:
+    return {name: workflow for name, workflow in steps.items() if only in ("", name)}
+
+
+def release(version: str, play: bool, dry_run: bool, only: str = "") -> int:
     deadline = time.time() + LONGEST
     github = GitHub()
     if not dry_run and run("git", "status", "--porcelain"):
         raise Stop("There are changes here that aren't committed.")
     current, known = current_version(ROOT), tags()
-    check_version(version, current, known)
+    check_version(version, current[0])
+    head = run("git", "rev-parse", "HEAD")
+    build = next_build(github, version, current, head, since_last_number())
+    tag = f"v{version}-{build}"
+    if tag in known:
+        raise Stop(f"Testers already have {version} ({build}), and nothing has changed since.")
     steps, android = phones(github, play)
+    steps, others = only_these(steps, only), only_these(OTHERS, only)
+    if "Android" not in steps:
+        android = ""
     if dry_run:
-        print(f"One Browser {version} (the apps say {current} now). Nothing is changed or started.\n")
-        for number_, (name, workflow) in enumerate((*BEFORE.items(), *steps.items(), *OTHERS.items()), 1):
+        print(f"One Browser {version} ({build}). The apps say {current[0]} ({current[1]}) now. Nothing is changed or started.\n")
+        for number_, (name, workflow) in enumerate((*BEFORE.items(), *steps.items(), *others.items()), 1):
             print(f"{number_}. {name}: {workflow}")
-        print("\n" + about(notes(version, android), changes(known)))
+        print("\n" + about(notes(version, build, android), changes(known)))
         return 0
 
-    if run("git", "rev-parse", "HEAD") != github.main():
+    if head != github.main():
         raise Stop("This isn't the newest main. Start again.")
     changed = changes(known)
-    if files := set_version(ROOT, version):
+    if files := set_version(ROOT, version, build):
         run("git", "add", *files)
-        run("git", "commit", "-m", f"Version {version}")
+        run("git", "commit", "-m", f"Version {version} ({build})")
         run("git", "push", "origin", "HEAD:refs/heads/main")
-        print(f"main is now version {version}")
+        print(f"main is now version {version} ({build})")
     doing = Release(github, run("git", "rev-parse", "HEAD"), deadline, lambda text: print(text, flush=True))
 
     runs = doing.finish(BEFORE)
     if all(item["conclusion"] == "success" for item in runs.values()):
-        runs |= doing.build(steps)
+        runs |= doing.build(steps, others)
         ready = all(item["conclusion"] == "success" for item in runs.values())
     else:
         ready = False
         android = "No app was built, because a check before the builds didn't pass."
-    text = report(version, runs, notes(version, android), changed)
+    text = report(version, build, runs, notes(version, build, android), changed)
     print("\n" + text)
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary, "a", encoding="utf-8") as file:
             file.write(text)
-    if ready:
-        run("git", "tag", f"v{version}")
-        run("git", "push", "origin", f"refs/tags/v{version}")
+    if ready and not only:
+        run("git", "tag", tag)
+        run("git", "push", "origin", f"refs/tags/{tag}")
     return 0 if ready else 1
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("version", help="three numbers, such as 0.3.0")
+    parser.add_argument("version", nargs="?", help="three numbers, such as 0.3.0")
     parser.add_argument("--no-play", action="store_true", help="build Android, but don't send it to Google Play")
+    parser.add_argument("--only", default="", choices=["", *PHONES, "Android", *OTHERS], help="send only this app")
     parser.add_argument("--dry-run", action="store_true", help="only say what would happen")
     parser.add_argument("--here", action="store_true", help=argparse.SUPPRESS)  # what release.yml uses
+    parser.add_argument("--check-number", type=int, metavar="RUN", help=argparse.SUPPRESS)  # what testflight.yml uses
     asked = parser.parse_args()
+    if asked.check_number:
+        current = current_version(ROOT)
+        check_number(GitHub(), asked.check_number, current)
+        print(f"One Browser {current[0]} ({current[1]})")
+        return 0
+    if not asked.version:
+        parser.error("which version?")
     if asked.here or asked.dry_run:
-        return release(asked.version, not asked.no_play, asked.dry_run)
+        return release(asked.version, not asked.no_play, asked.dry_run, asked.only)
     run("git", "fetch", "--quiet", "--tags", "origin", "main")
-    now = re.search(PLACES[0][1], run("git", "show", f"origin/main:{PLACES[0][0]}"))
-    check_version(asked.version, now[2] if now else "0.0.0", tags())
-    number_ = GitHub().start("release.yml", {"version": asked.version, "play": "false" if asked.no_play else "true"})
+    check_version(asked.version, read_version(run("git", "show", f"origin/main:{VERSION_PLACE[0]}"))[0])
+    number_ = GitHub().start("release.yml", {"version": asked.version, "only": asked.only or "all",
+                                             "play": "false" if asked.no_play else "true"})
     print(f"Started. Progress and the report: https://github.com/{REPO}/actions/runs/{number_}")
     return 0
 

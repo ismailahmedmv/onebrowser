@@ -10,7 +10,9 @@ internal static class AboutDialog
     public static async Task ShowAsync(XamlRoot root, Services services)
     {
         var panel = Ui.Stack();
-        var version = typeof(AboutDialog).Assembly.GetName().Version?.ToString(3) ?? "1.0.0";
+        // The fourth part is the build: 0.3.0.1 is 0.3.0 (1).
+        var number = typeof(AboutDialog).Assembly.GetName().Version;
+        var version = number == null ? "" : $"{number.ToString(3)} ({number.Revision})";
         var engine = "";
         try { if (services.Network.Host != null) engine = await services.Network.Host.VersionAsync(); }
         catch (Core.Network.EngineException) { }
