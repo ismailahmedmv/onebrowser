@@ -1455,7 +1455,7 @@ class TabManager(
         const val WEBRTC_GUARD = """(() => {
   const names = ['RTCPeerConnection', 'webkitRTCPeerConnection', 'mozRTCPeerConnection', 'RTCDataChannel',
                  'RTCRtpSender', 'RTCRtpReceiver', 'RTCRtpTransceiver', 'RTCIceCandidate',
-                 'RTCIceTransport', 'RTCDtlsTransport', 'RTCSctpTransport', 'RTCSessionDescription'];
+                 'RTCIceTransport', 'RTCDtlsTransport', 'RTCSctpTransport', 'RTCSessionDescription', 'WebTransport'];
   // Kept from the start, because the page can replace them later.
   const { apply, defineProperty, getOwnPropertyDescriptor } = Reflect;
   const { has, add } = WeakSet.prototype;
