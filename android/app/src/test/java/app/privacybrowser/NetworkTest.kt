@@ -251,6 +251,14 @@ class CountryProfilesTest {
         assertFalse(store.torEnabled)
         store.turnTorOnFor("tor-de")
         assertTrue(store.torEnabled)
+
+        // The country for all of Tor.
+        for ((setting, country) in listOf("" to "", "se" to "SE", "1" to "")) {
+            store.torExitCountry = setting
+            val all = JSONObject(store.engineConfig("tok", 9150, presets, "direct")).getJSONArray("profiles")
+            val tor = (0 until all.length()).map(all::getJSONObject).first { it.getString("id") == "tor" }
+            assertEquals(country, tor.optString("country"))
+        }
     }
 
     @Test fun torCountryListComesFromTheEngine() {

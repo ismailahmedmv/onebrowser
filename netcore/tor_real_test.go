@@ -69,10 +69,13 @@ func TestRealTorCountries(t *testing.T) {
 	countries, err := TorExitCountriesJSON()
 	t.Logf("countries after %v: %s %v", time.Since(from).Round(time.Millisecond), countries, err)
 
-	e, err := newEngine(&Config{
-		Token: strings.Repeat("t", 32), TorSocksPort: TorSocksPort(),
-		Profiles: []Profile{{ID: "tor", Kind: KindTor}},
-	}, nil, func(s string) { t.Log(s) })
+	config := func() *Config {
+		return &Config{
+			Token: strings.Repeat("t", 32), TorSocksPort: TorSocksPort(),
+			Profiles: []Profile{{ID: "tor", Kind: KindTor}},
+		}
+	}
+	e, err := newEngine(config(), nil, func(s string) { t.Log(s) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,9 +124,15 @@ func TestRealTorCountries(t *testing.T) {
 		})
 	}
 	all.Wait()
-	// The setting for all of Tor counts from the moment it's changed.
+	// The setting for all of Tor counts from the moment it's changed. Tor's own
+	// ExitNodes doesn't: some circuits of the country before stay in use.
 	for _, code := range []string{"de", "nl", "se", "nl", "de", "se", "de", "nl"} {
 		if err := TorSetOptions("ExitNodes {" + code + "}\nStrictNodes 1"); err != nil {
+			t.Fatal(err)
+		}
+		cfg := config()
+		cfg.Profiles[0].Country = code
+		if err := e.apply(cfg); err != nil {
 			t.Fatal(err)
 		}
 		for range 3 {

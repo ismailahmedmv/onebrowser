@@ -433,7 +433,7 @@ public sealed class NetworkStore
         var config = new JsonObject
         {
             ["token"] = token,
-            ["profiles"] = new JsonArray(profiles.Select(p => (JsonNode?)p.Json.DeepClone()).ToArray()),
+            ["profiles"] = new JsonArray(profiles.Select(p => (JsonNode?)ForEngine(p)).ToArray()),
             ["dns"] = dns,
             ["rules"] = rules,
             ["torSocksPort"] = Prefs.TorEnabled ? torSocksPort : 0,
@@ -451,6 +451,18 @@ public sealed class NetworkStore
             config["aliases"] = aliases;
         }
         return config.ToJsonString();
+    }
+
+    /// <summary>
+    /// With an exit country for all of Tor the engine makes sure of it: Tor
+    /// itself goes on using circuits of the country before.
+    /// </summary>
+    private JsonNode ForEngine(CountryProfile profile)
+    {
+        var json = profile.Json.DeepClone();
+        if (profile.Id == CountryProfile.TorId && Prefs.TorExitCountry.Trim() is { Length: 2 } code && code.All(char.IsAsciiLetter))
+            json["country"] = code.ToUpperInvariant();
+        return json;
     }
 
     // Saving

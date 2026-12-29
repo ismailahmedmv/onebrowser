@@ -167,6 +167,13 @@ final class ProfileStoreTests: XCTestCase {
         XCTAssertEqual(json["torSocksPort"] as? Int, 0)
         XCTAssertEqual(OnecoreValidateConfig(String(decoding: data, as: UTF8.self)), "")
 
+        store.torEnabled = true
+        store.torExitCountry = "SE"
+        let all = try XCTUnwrap(JSONSerialization.jsonObject(with: store.engineConfig(token: "t0123456789abcdefgh", torSocksPort: 9050, presets: presets)) as? [String: Any])
+        let tor = (all["profiles"] as? [[String: Any]])?.first { $0["id"] as? String == "tor" }
+        XCTAssertEqual(tor?["country"] as? String, "SE")
+        store.torEnabled = false
+
         XCTAssertEqual(store.choices(including: "tor-de").map(\.id), ["direct", "tor-de"])
         XCTAssertEqual(store.choices(including: "").map(\.id), ["direct"])
     }

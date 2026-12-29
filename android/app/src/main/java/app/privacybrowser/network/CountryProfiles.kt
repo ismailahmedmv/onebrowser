@@ -488,7 +488,7 @@ class CountryProfiles(context: Context, private val sealer: Sealer = KeystoreSea
         }
         return JSONObject()
             .put("token", token)
-            .put("profiles", JSONArray(profiles.map { it.json }))
+            .put("profiles", JSONArray(profiles.map(::forEngine)))
             .put("dns", dns)
             .put("rules", rules)
             .put("torSocksPort", if (torEnabled) torSocksPort else 0)
@@ -502,6 +502,16 @@ class CountryProfiles(context: Context, private val sealer: Sealer = KeystoreSea
                 }
             }
             .toString()
+    }
+
+    /**
+     * With an exit country for all of Tor the engine makes sure of it: Tor
+     * itself goes on using circuits of the country before.
+     */
+    private fun forEngine(profile: CountryProfile): JSONObject {
+        val code = torExitCountry.trim()
+        if (profile.id != CountryProfile.TOR_ID || !EXIT_CODE.matches(code)) return profile.json
+        return JSONObject(profile.json.toString()).put("country", code.uppercase(Locale.ROOT))
     }
 
     // region Saving
@@ -580,6 +590,7 @@ class CountryProfiles(context: Context, private val sealer: Sealer = KeystoreSea
         const val K_TOR = "torEnabled"
         const val K_TOR_COUNTRIES = "torExitCountries"
         const val K_TOR_EXIT = "torExitCountry"
+        val EXIT_CODE = Regex("[A-Za-z]{2}")
         const val K_BRIDGES = "torBridgeMode"
         const val K_CUSTOM_BRIDGES = "torCustomBridges"
         const val K_FETCHED_BRIDGES = "torBuiltinBridges"

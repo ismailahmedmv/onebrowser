@@ -310,6 +310,22 @@ func TestTorCountries(t *testing.T) {
 		}
 	})
 
+	t.Run("a country for all of Tor", func(t *testing.T) {
+		for _, code := range []string{"de", "nl", "se", "nl"} {
+			all := config()
+			all.Profiles[0].Country = strings.ToUpper(code)
+			if err := e.apply(all); err != nil {
+				t.Fatal(err)
+			}
+			if ip, err := visit("tor"); err != nil || countries[ip] != code {
+				t.Errorf("Tor in %s: %s, %v", code, ip, err)
+			}
+			if ip, err := visit("group-1"); err != nil || countries[ip] != "de" {
+				t.Errorf("group 1: %s, %v", ip, err)
+			}
+		}
+	})
+
 	t.Run("no exit in the country", func(t *testing.T) {
 		if ip, err := visit("tor-fr"); err == nil {
 			t.Fatalf("France has no exit, but a page opened from %s", ip)

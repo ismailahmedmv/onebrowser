@@ -439,7 +439,14 @@ final class ProfileStore {
         let known = { (id: String) in ids.contains(id) || BrowsingProfile.torCountry(id: id) != nil }
         let config = Config(
             token: token,
-            profiles: profiles,
+            // With an exit country for all of Tor the engine makes sure of it:
+            // Tor itself goes on using circuits of the country before.
+            profiles: profiles.map { profile in
+                guard profile.id == BrowsingProfile.torID, torExitCountry.count == 2 else { return profile }
+                var tor = profile
+                tor.country = torExitCountry.uppercased()
+                return tor
+            },
             dns: dns,
             rules: rules.filter { known($0.profileId) || $0.profileId == BrowsingProfile.directID },
             torSocksPort: torEnabled ? torSocksPort : 0,

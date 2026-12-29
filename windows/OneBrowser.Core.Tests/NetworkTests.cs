@@ -153,6 +153,9 @@ public sealed class NetworkStoreTests
         Assert.AreEqual(0, (int?)config["torSocksPort"]);
         foreach (var id in new[] { null, "tor", "tor-", "tor-d", "tor-deu", "tor-D1", "direct" })
             Assert.IsNull(CountryProfile.TorCountry(id), id);
+        store.Prefs.TorExitCountry = "se";
+        var all = JsonNode.Parse(store.EngineConfig("0123456789abcdef0123", 9150, [], null))!["profiles"]!.AsArray();
+        Assert.AreEqual("SE", (string?)all.Single(p => (string?)p!["id"] == "tor")!["country"]);
         CollectionAssert.AreEqual(new[] { "direct", "tor-de" }, store.Choices("tor-de").Select(p => p.Id).ToArray());
         store.TurnTorOnFor("tor-de");
         Assert.IsTrue(store.Prefs.TorEnabled);

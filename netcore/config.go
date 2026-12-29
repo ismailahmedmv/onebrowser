@@ -215,8 +215,14 @@ var torCountryProfiles = func() map[string]*Profile {
 	return all
 }()
 
-// usesTorCountry reports whether the config itself names one of them.
+// usesTorCountry reports whether the config itself names one of them, or has
+// a country for all of Tor.
 func (c *Config) usesTorCountry() bool {
+	for i := range c.Profiles {
+		if c.Profiles[i].torCountry() != "" {
+			return true
+		}
+	}
 	ids := []string{c.AppProfile}
 	for _, id := range c.Aliases {
 		ids = append(ids, id)
