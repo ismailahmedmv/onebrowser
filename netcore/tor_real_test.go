@@ -1,0 +1,127 @@
+package onecore
+
+import (
+	"bufio"
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// TestRealTorCountries opens the Tor Project's own check page from several
+// countries at once over the real Tor network. The test network of
+// TestTorCountries is far smaller than that. Runs only when asked for:
+// Tunnel tests with app "engine", or ONECORE_REAL_TOR=1.
+func TestRealTorCountries(t *testing.T) {
+	if os.Getenv("ONECORE_REAL_TOR") == "" {
+		t.Skip("set ONECORE_REAL_TOR=1 to use the real Tor network")
+	}
+	torPath, err := exec.LookPath("tor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// As in the apps after someone chose an exit country for all of Tor.
+	if err := StartTor(torPath, t.TempDir(), "/usr/share/tor", "ExitNodes {nl}\nStrictNodes 1"); err != nil {
+		t.Fatal(err)
+	}
+	defer StopTor()
+	start := time.Now()
+	waitForTor(t, 4*time.Minute, "Tor to connect", func() bool { return strings.Contains(TorStatusJSON(), `"progress":100`) })
+	t.Logf("connected after %v", time.Since(start).Round(time.Second))
+
+	// What Tor says meanwhile, shown when something fails.
+	ctrl, err := tor.control()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var told []string
+	watch, err := net.Dial("tcp", ctrl.address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer watch.Close()
+	io.WriteString(watch, "AUTHENTICATE "+ctrl.cookie+"\r\nSETEVENTS CIRC STREAM NOTICE WARN ERR\r\n")
+	go func() {
+		for r := bufio.NewScanner(watch); r.Scan(); {
+			mu.Lock()
+			told = append(told, time.Now().Format("05.000 ")+r.Text())
+			mu.Unlock()
+		}
+	}()
+	defer func() {
+		if t.Failed() {
+			mu.Lock()
+			defer mu.Unlock()
+			t.Log("Tor said:\n" + strings.Join(told, "\n"))
+		}
+	}()
+
+	from := time.Now()
+	countries, err := TorExitCountriesJSON()
+	t.Logf("countries after %v: %s %v", time.Since(from).Round(time.Millisecond), countries, err)
+
+	e, err := newEngine(&Config{
+		Token: strings.Repeat("t", 32), TorSocksPort: TorSocksPort(),
+		Profiles: []Profile{{ID: "tor", Kind: KindTor}},
+	}, nil, func(s string) { t.Log(s) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.close()
+	visit := func(id string) (string, error) {
+		client := http.Client{Timeout: 100 * time.Second, Transport: &http.Transport{
+			DisableKeepAlives: true,
+			TLSClientConfig:   &tls.Config{MinVersion: tls.VersionTLS12},
+			DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
+				return e.dial(ctx, id, addr)
+			},
+		}}
+		res, err := client.Get("https://check.torproject.org/api/ip")
+		if err != nil {
+			return "", err
+		}
+		defer res.Body.Close()
+		var answer struct {
+			IsTor bool
+			IP    string
+		}
+		if err := json.NewDecoder(res.Body).Decode(&answer); err != nil {
+			return "", err
+		}
+		if !answer.IsTor {
+			t.Errorf("%s: %s isn't a Tor address", id, answer.IP)
+		}
+		return answer.IP, nil
+	}
+	var all sync.WaitGroup
+	for _, id := range []string{"tor-de", "tor-se", "tor-nl", "tor-us", "tor"} {
+		all.Go(func() {
+			for range 3 {
+				from := time.Now()
+				ip, err := visit(id)
+				if err != nil {
+					t.Errorf("%s after %v: %v", id, time.Since(from).Round(time.Millisecond), err)
+					continue
+				}
+				lines, _ := ctrl.command("GETINFO ip-to-country/" + ip)
+				_, country, _ := strings.Cut(strings.Join(lines, ""), "=")
+				t.Logf("%s after %v: %s in %s", id, time.Since(from).Round(time.Millisecond), ip, country)
+				// An exit may send from another address than its own, seldom
+				// in another country, so that's only noted.
+			}
+		})
+	}
+	all.Wait()
+	if ip, err := visit("tor-aq"); err == nil {
+		t.Errorf("Antarctica has no exit, but the page opened from %s", ip)
+	}
+}
