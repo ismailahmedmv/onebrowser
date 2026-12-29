@@ -191,9 +191,11 @@ class TunnelUiTest {
     private fun chooseProfile(name: String) {
         openMenu()
         tap("Country: ", substring = true)
-        compose.onAllNodesWithText(name, substring = true).fetchSemanticsNodes()
-        // The menu may still show the old name; the list comes last.
-        val nodes = compose.onAllNodesWithText(name, substring = true)
+        // The menu may still show the old name; the list comes last, and
+        // under it the button for Tor countries.
+        val nodes = compose.onAllNodes(
+            androidx.compose.ui.test.hasText(name, substring = true) and !androidx.compose.ui.test.hasTestTag("chooseTorCountry"),
+        )
         nodes[nodes.fetchSemanticsNodes().size - 1].performScrollTo().performClick()
         compose.waitForIdle()
     }

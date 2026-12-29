@@ -337,7 +337,7 @@ fun CountryPickerDialog(
                 }
                 // Only for one tab: the default and site rules use the setting for all of Tor.
                 if (includeFollowDefault && manager.network.perTabProfiles) {
-                    TextButton(onClick = { choosingTor = true }) { Text("Choose a Tor country…") }
+                    TextButton(onClick = { choosingTor = true }, modifier = Modifier.testTag("chooseTorCountry")) { Text("Choose a Tor country…") }
                 }
             }
         },
