@@ -80,7 +80,7 @@ func TestRealTorCountries(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer e.close()
-	visit := func(id string) (string, error) {
+	once := func(id string) (string, error) {
 		client := http.Client{Timeout: 100 * time.Second, Transport: &http.Transport{
 			DisableKeepAlives: true,
 			TLSClientConfig:   &tls.Config{MinVersion: tls.VersionTLS12},
@@ -104,6 +104,14 @@ func TestRealTorCountries(t *testing.T) {
 			t.Errorf("%s: %s isn't a Tor address", id, answer.IP)
 		}
 		return answer.IP, nil
+	}
+	// The site resets a connection now and then.
+	visit := func(id string) (string, error) {
+		ip, err := once(id)
+		if err != nil && id != "tor-aq" {
+			ip, err = once(id)
+		}
+		return ip, err
 	}
 	var all sync.WaitGroup
 	for _, id := range []string{"tor-de", "tor-se", "tor-nl", "tor-us", "tor"} {

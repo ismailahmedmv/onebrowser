@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"net"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -204,6 +205,7 @@ func (c *countryExits) open(ctx context.Context, cmds ...string) (*exitSession, 
 		circuits: map[string]*exitCircuit{},
 		current:  map[string]*exitCircuit{},
 		building: map[string]*sync.Mutex{},
+		left:     map[string]string{},
 	}
 	s.ctrl = newTorControl(conn, nil, s.event, func() { close(s.done) })
 	for _, cmd := range append([]string{strings.TrimSpace("AUTHENTICATE " + c.cookie)}, cmds...) {
@@ -238,6 +240,7 @@ type exitSession struct {
 	circuits map[string]*exitCircuit // made here, by Tor's circuit id
 	current  map[string]*exitCircuit // the one new connections join, by profile
 	building map[string]*sync.Mutex  // one circuit at a time for a profile
+	left     map[string]string       // the exit a profile had when a new address was asked for
 
 	listMu sync.Mutex
 	list   *exitList
@@ -286,6 +289,9 @@ func (s *exitSession) event(line string) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		for key, c := range s.current {
+			if line == "SIGNAL NEWNYM" {
+				s.left[key] = c.exit
+			}
 			go s.retire(key, c)
 		}
 	case len(f) >= 3 && f[0] == "CIRC":
@@ -557,8 +563,19 @@ func (s *exitSession) circuit(ctx context.Context, key, country, port string, av
 	for fp := range avoid {
 		failed[fp] = true
 	}
+	// A new address is another one, if the country has another exit.
+	s.mu.Lock()
+	left := list.all[s.left[key]]
+	s.mu.Unlock()
+	from := list.byCountry[country]
+	if left != nil {
+		from = slices.DeleteFunc(slices.Clone(from), func(r *torRelay) bool { return r.ip == left.ip })
+	}
 	for len(failed) < len(avoid)+exitTries {
-		exit := s.pickExit(list.byCountry[country], port, failed)
+		exit := s.pickExit(from, port, failed)
+		if exit == nil && left != nil {
+			exit = s.pickExit(list.byCountry[country], port, failed)
+		}
 		if exit == nil {
 			break
 		}

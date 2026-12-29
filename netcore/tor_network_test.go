@@ -365,6 +365,7 @@ func TestTorCountries(t *testing.T) {
 		s.mu.Lock()
 		before := s.current["tor-de"].id
 		s.mu.Unlock()
+		address, _ := visit("tor-de")
 		if err := TorNewIdentity(); err != nil {
 			t.Fatal(err)
 		}
@@ -373,8 +374,8 @@ func TestTorCountries(t *testing.T) {
 			defer s.mu.Unlock()
 			return s.current["tor-de"] == nil
 		})
-		if ip, err := visit("tor-de"); err != nil || countries[ip] != "de" {
-			t.Fatalf("%s, %v", ip, err)
+		if ip, err := visit("tor-de"); err != nil || countries[ip] != "de" || ip == address {
+			t.Fatalf("%s became %s, %v", address, ip, err)
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
