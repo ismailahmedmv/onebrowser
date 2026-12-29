@@ -471,19 +471,21 @@ final class BrowserTab: NSObject, Identifiable {
     private struct PageScriptChoice: Equatable {
         var shieldsUp: Bool
         var webRTCOff: Bool
+        var passkeysOff: Bool
     }
 
     /// Puts the tab's scripts in place: the WebRTC guard where pages can go
     /// through a proxy, server or Tor; the blocked-count watcher; and the privacy page
     /// scripts while the site's Shields are up. Takes effect from the next page.
     func installUserScripts(for pageHost: String?, force: Bool = false) {
-        let wanted = PageScriptChoice(shieldsUp: settings.shieldsUp(for: pageHost, isPrivate: isPrivate), webRTCOff: webRTCOff)
+        let wanted = PageScriptChoice(
+            shieldsUp: settings.shieldsUp(for: pageHost, isPrivate: isPrivate), webRTCOff: webRTCOff, passkeysOff: passkeysOff)
         guard let webView = madeWebView, force || installedScripts != wanted else { return }
         let controller = webView.configuration.userContentController
         controller.removeAllUserScripts()
         if wanted.webRTCOff {
-            // WebRTC can reveal the real address around a proxy.
-            controller.addUserScript(WebRTCGuard.script)
+            // WebRTC can reveal the real address around a proxy, and so can passkeys.
+            controller.addUserScript(WebRTCGuard.script(passkeysOff: wanted.passkeysOff))
         }
         controller.addUserScript(ResourceWatcher.script)
         if wanted.shieldsUp {
@@ -514,6 +516,10 @@ final class BrowserTab: NSObject, Identifiable {
     /// address. A site that always uses a proxy, server or Tor can be in a
     /// frame of any page, so with one of those it's off in every tab.
     var webRTCOff: Bool { profile.usesProxy || network.profiles.rulesUseProxy }
+
+    /// Whether passkeys are off in this tab, for the same reason. Only where
+    /// the tab itself uses a proxy, server or Tor, so other tabs keep them.
+    var passkeysOff: Bool { profile.usesProxy }
 
     /// Moves the tab to another profile because its own is gone (deleted, or
     /// Tor was turned off). The open page doesn't load again by itself: the

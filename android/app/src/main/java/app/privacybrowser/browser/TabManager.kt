@@ -1456,6 +1456,9 @@ class TabManager(
   const names = ['RTCPeerConnection', 'webkitRTCPeerConnection', 'mozRTCPeerConnection', 'RTCDataChannel',
                  'RTCRtpSender', 'RTCRtpReceiver', 'RTCRtpTransceiver', 'RTCIceCandidate',
                  'RTCIceTransport', 'RTCDtlsTransport', 'RTCSctpTransport', 'RTCSessionDescription', 'WebTransport'];
+  // False in the iPhone, iPad and Mac app's tabs with a proxy or Tor.
+  const passkeys = true;
+  if (!passkeys) names.push('PublicKeyCredential');
   // Kept from the start, because the page can replace them later.
   const { apply, defineProperty, getOwnPropertyDescriptor } = Reflect;
   const { has, add } = WeakSet.prototype;
@@ -1500,6 +1503,9 @@ class TabManager(
     apply(add, guarded, [doc]);
     for (let i = 0; i < names.length; i++) {
       try { defineProperty(w, names[i], { __proto__: null, value: undefined, writable: false, configurable: false }); } catch (e) {}
+    }
+    if (!passkeys) {
+      try { defineProperty(w.Navigator.prototype, 'credentials', { __proto__: null, value: undefined, writable: false, configurable: false }); } catch (e) {}
     }
     const clean = () => guardAll(w, false);
     const getter = (type, prop, toWindow) => {

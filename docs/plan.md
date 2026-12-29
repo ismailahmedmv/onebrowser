@@ -141,7 +141,9 @@ Take a line out when someone has tried it, and say here if it failed.
   profile, so a site that offers nothing else shows no video. With only private
   DNS on, that player still asks the network's DNS.
 - On iPhone, iPad and Mac, WebKit may ask about passkeys that several sites
-  share (iOS 18) outside a tab's proxy or Tor. Nobody has measured this.
+  share (iOS 18) outside a tab's proxy or Tor. Nobody has measured this here,
+  so passkeys are off in tabs that use one. A tab without one keeps them, also
+  for a site with a rule that is in a frame of the page there.
 - WebKit's WebTransport goes around the proxy on some versions (seen on an iOS
   26.5 simulator, not on 27.2; reported for 26.4 and 27.3), which shows the site
   the real address. So the WebRTC guard takes it away in the same tabs. Web

@@ -33,7 +33,7 @@ struct ProfilesView: View {
                 }
                 .disabled(profiles.unreadable)
             } footer: {
-                Text("Each profile keeps its own cookies, so sites can't link what you do in different countries. If a profile's server can't be reached, its pages don't load rather than going out without it.")
+                Text("Each profile keeps its own cookies, so sites can't link what you do in different countries. If a profile's server can't be reached, its pages don't load rather than going out without it. In tabs that use a server or Tor, passkeys and video calls are off, to help hide your real address. Sign in there with a password, or open the site in a tab that uses Direct.")
             }
 
             Section("Profiles") {

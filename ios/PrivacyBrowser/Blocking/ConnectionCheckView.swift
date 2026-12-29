@@ -30,6 +30,7 @@ struct ConnectionCheckView: View {
             }
             Section("Protection in This Tab") {
                 LabeledContent("WebRTC", value: tab.webRTCOff ? "Off in this tab" : "On (Direct)")
+                LabeledContent("Passkeys", value: tab.passkeysOff ? "Off in this tab" : "On")
                 LabeledContent("DNS", value: network.privateDNSOn ? "Private DNS" : tab.profile.usesProxy ? "Through the server" : "Your network's DNS")
                 LabeledContent("Cookies and storage", value: tab.isPrivate ? "Thrown away when the tab closes" : tab.groupID != nil ? "Kept for this group only" : tab.profile.usesProxy ? "Kept for this country only" : "Normal")
             }
@@ -41,7 +42,7 @@ struct ConnectionCheckView: View {
 
     private func check() async {
         checking = true
-        result = await network.engine.test(tab.profileID)
+        result = await network.engine.test(tab.profile.id)
         checking = false
     }
 

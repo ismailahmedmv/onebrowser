@@ -226,6 +226,8 @@ final class TunnelTests: XCTestCase {
         await checkVisit(tab, "direct", "first.lab.test", "A tab without a profile")
         var start = await openProbe(tab, "ruled", through)
         await checkOnlyThrough(through, after: start, "-ruled.lab.test", "Every kind of request of a site with a rule")
+        let passkeys = await events(after: start).contains { $0.note == "passkey threw TypeError" }
+        await check(passkeys, "Passkeys are off there")
 
         start = await now()
         tab.webView.evaluateJavaScript("location.href = 'https://signin-ruled.lab.test/'", completionHandler: nil)

@@ -384,6 +384,25 @@ final class TabStoreTests: XCTestCase {
         XCTAssertTrue(tab.webView.configuration.websiteDataStore.proxyConfigurations.isEmpty)
     }
 
+    /// In WebKit itself, also in a frame the page makes.
+    func testPagesHaveNoPasskeysOrWebTransportBehindAProxy() async throws {
+        let configuration = WKWebViewConfiguration()
+        configuration.userContentController.addUserScript(WebRTCGuard.script(passkeysOff: true))
+        let webView = WKWebView(frame: .zero, configuration: configuration)
+        webView.loadHTMLString("<p id=ready>test</p>", baseURL: URL(string: "https://example.com/")!)
+        var ready = false
+        for _ in 0..<100 where !ready {
+            try await Task.sleep(for: .milliseconds(100))
+            ready = (try? await webView.evaluateJavaScript("!!document.getElementById('ready')")) as? Bool == true
+        }
+        XCTAssertTrue(ready)
+        let types = try await webView.evaluateJavaScript("""
+        document.body.append(document.createElement('iframe'));
+        [window, window[0]].map((w) => [typeof w.navigator.credentials, typeof w.PublicKeyCredential, typeof w.WebTransport].join(' ')).join(', ')
+        """) as? String
+        XCTAssertEqual(types, "undefined undefined undefined, undefined undefined undefined")
+    }
+
     func testProfileTabsGoThroughTheEngineWithTheirOwnCookies() {
         let store = makeStore()
         let profile = BrowsingProfile(name: "DE", country: "DE", kind: .socks5, host: "de.example", port: 1080)
@@ -396,8 +415,10 @@ final class TabStoreTests: XCTestCase {
         XCTAssertTrue(dataStore.isPersistent)
         XCTAssertNotEqual(dataStore.identifier, WKWebsiteDataStore.default().identifier)
         XCTAssertEqual(dataStore.identifier, NetworkEngine.storeIdentifier(for: profile.id))
-        // WebRTC is turned off where it could reveal the real address.
-        XCTAssertTrue(tab.webView.configuration.userContentController.userScripts.contains { $0.source == WebRTCGuard.source })
+        // WebRTC and passkeys are turned off where they could reveal the real address.
+        XCTAssertTrue(tab.webView.configuration.userContentController.userScripts.contains { $0.source == WebRTCGuard.sourceWithoutPasskeys })
+        XCTAssertTrue(tab.passkeysOff)
+        XCTAssertFalse(store.newTab(profileID: BrowsingProfile.direct.id).passkeysOff)
 
         let privateTab = store.newTab(isPrivate: true, profileID: profile.id)
         XCTAssertFalse(privateTab.webView.configuration.websiteDataStore.isPersistent)
@@ -542,6 +563,7 @@ final class TabStoreTests: XCTestCase {
         XCTAssertEqual(privateTab.webView.configuration.websiteDataStore.proxyConfigurations.count, 1)
         // WebRTC is off on other sites too: that one can be in a frame there.
         XCTAssertTrue(tab.webRTCOff)
+        XCTAssertFalse(tab.passkeysOff, "Tabs without a profile keep passkeys")
         tab.installUserScripts(for: "example.com")
         XCTAssertTrue(tab.webView.configuration.userContentController.userScripts.contains { $0.source == WebRTCGuard.source })
 

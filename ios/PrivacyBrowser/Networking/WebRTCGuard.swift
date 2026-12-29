@@ -4,6 +4,9 @@ import WebKit
 /// other computers directly, which can show your real address to a site.
 /// WebTransport goes too: WebKit in iOS 26.4 to 26.6 and 27.3 opens it outside
 /// the proxy. A page's web workers still have it, as scripts can't get there.
+/// Passkeys go in the tabs that use a proxy, server or Tor themselves: since
+/// iOS 18 the system may ask a site which others share its passkeys, and it
+/// does that directly.
 /// Frames a page makes itself are guarded too, since a fresh frame's window
 /// would otherwise hand WebRTC back. WebKit has no switch for WebRTC, so this
 /// is as close as an app can get, not a promise: a script that runs in the
@@ -16,6 +19,9 @@ enum WebRTCGuard {
       const names = ['RTCPeerConnection', 'webkitRTCPeerConnection', 'mozRTCPeerConnection', 'RTCDataChannel',
                      'RTCRtpSender', 'RTCRtpReceiver', 'RTCRtpTransceiver', 'RTCIceCandidate',
                      'RTCIceTransport', 'RTCDtlsTransport', 'RTCSctpTransport', 'RTCSessionDescription', 'WebTransport'];
+      // False in the iPhone, iPad and Mac app's tabs with a proxy or Tor.
+      const passkeys = true;
+      if (!passkeys) names.push('PublicKeyCredential');
       // Kept from the start, because the page can replace them later.
       const { apply, defineProperty, getOwnPropertyDescriptor } = Reflect;
       const { has, add } = WeakSet.prototype;
@@ -60,6 +66,9 @@ enum WebRTCGuard {
         apply(add, guarded, [doc]);
         for (let i = 0; i < names.length; i++) {
           try { defineProperty(w, names[i], { __proto__: null, value: undefined, writable: false, configurable: false }); } catch (e) {}
+        }
+        if (!passkeys) {
+          try { defineProperty(w.Navigator.prototype, 'credentials', { __proto__: null, value: undefined, writable: false, configurable: false }); } catch (e) {}
         }
         const clean = () => guardAll(w, false);
         const getter = (type, prop, toWindow) => {
@@ -118,6 +127,11 @@ enum WebRTCGuard {
     })();
     """
 
+    /// The same, and passkeys are off too.
+    static let sourceWithoutPasskeys = source.replacingOccurrences(of: "const passkeys = true;", with: "const passkeys = false;")
+
     /// Runs before the page's own scripts, in every frame.
-    static let script = WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page)
+    static func script(passkeysOff: Bool) -> WKUserScript {
+        WKUserScript(source: passkeysOff ? sourceWithoutPasskeys : source, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page)
+    }
 }
