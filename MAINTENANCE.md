@@ -37,6 +37,8 @@ workflow > Run workflow):
   iPhone simulator, an iPad simulator and the Mac. The Mac waits for the other two,
   because GitHub's Macs are few and phones come first. A run of only the Mac
   (device: Mac) can't see other runs, so start it when no iPhone run is waiting.
+  The network engine isn't built again if a run of the last 14 days built it from
+  the same code (`tools/find_engine.sh`).
   GitHub's Intel Macs are often free sooner: they build the network engine, and
   with `intel` on also run the iPhone and iPad tests, on iOS 26. That's for a first
   look. It's slower, and some screen tests run out of time there.
