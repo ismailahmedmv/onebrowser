@@ -351,9 +351,10 @@ func (s *exitSession) event(line string) {
 			}
 			return
 		}
-		if status == "NEW" || status == "NEWRESOLVE" || status == "DETACHED" {
-			// Not one of ours: Tor chooses. It refuses for its own
-			// streams, which it has placed already.
+		if status == "CONTROLLER_WAIT" {
+			// Not one of ours: Tor chooses. Only once Tor says that it
+			// waits: it places its own streams (fetching its lists) itself,
+			// and this would take those off their circuits again.
 			go s.ctrl.command("ATTACHSTREAM " + id + " 0")
 		}
 	}
