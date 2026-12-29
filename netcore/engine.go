@@ -393,6 +393,9 @@ func (e *engine) dial(ctx context.Context, id, addr string) (net.Conn, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	defer context.AfterFunc(e.ctx, cancel)()
+	if e.closed.Load() {
+		return nil, errors.New("engine stopped") // AfterFunc cancels a moment later
+	}
 	o, used, err := e.route(ctx, id, host)
 	if err == nil {
 		var c net.Conn
