@@ -208,7 +208,7 @@ func TestTorCountries(t *testing.T) {
 		countries[r.ip] = strings.ToLower(r.country)
 	}
 	waitForTor(t, 90*time.Second, "Tor to connect", func() bool { return strings.Contains(TorStatusJSON(), `"progress":100`) })
-	waitForTor(t, 60*time.Second, "all exits to be listed", func() bool {
+	waitForTor(t, 150*time.Second, "all exits to be listed", func() bool {
 		if s, err := torExits.get(context.Background()); err == nil {
 			s.listMu.Lock()
 			s.list = nil

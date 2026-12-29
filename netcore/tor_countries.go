@@ -47,6 +47,10 @@ const (
 	exitTries = 4
 )
 
+// countryUser starts the SOCKS name of connections that need a country, so
+// they're known in Tor's events.
+const countryUser = "onebrowser-exit-"
+
 // circuitBuildTimeout is how long one circuit may take. Shorter in tests.
 var circuitBuildTimeout = 20 * time.Second
 
@@ -351,10 +355,12 @@ func (s *exitSession) event(line string) {
 			}
 			return
 		}
-		if status == "CONTROLLER_WAIT" {
+		if status == "CONTROLLER_WAIT" && !strings.Contains(line, ` SOCKS_USERNAME="`+countryUser) {
 			// Not one of ours: Tor chooses. Only once Tor says that it
 			// waits: it places its own streams (fetching its lists) itself,
-			// and this would take those off their circuits again.
+			// and this would take those off their circuits again. A stream
+			// that needs a country but that nobody waits for any more
+			// mustn't go out through another one either.
 			go s.ctrl.command("ATTACHSTREAM " + id + " 0")
 		}
 	}
@@ -388,7 +394,7 @@ func (o *countryOutbound) Dial(ctx context.Context, addr string) (net.Conn, erro
 	p := &placement{events: make(chan streamEvent, 16)}
 	var local string
 	socks := &socksOutbound{
-		server: o.socks, username: "onebrowser-" + o.key, password: "x",
+		server: o.socks, username: countryUser + o.key, password: "x",
 		via: func(ctx context.Context, a string) (net.Conn, error) {
 			var d net.Dialer
 			conn, err := d.DialContext(ctx, "tcp", a)
