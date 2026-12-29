@@ -310,6 +310,8 @@ final class TunnelTests: XCTestCase {
 
     /// A small page's text, once it has `word`.
     private func answer(_ tab: BrowserTab, _ url: String, _ word: String) async -> [String: Any]? {
+        // What the last page said mustn't pass for the answer.
+        _ = try? await tab.webView.evaluateJavaScript("document.body ? (document.body.innerText = '') : ''")
         tab.load(URL(string: url)!)
         var text = ""
         _ = await waitFor(60) {
@@ -365,7 +367,8 @@ final class TunnelTests: XCTestCase {
     func test10TorAndCountries() async throws {
         profiles.torEnabled = true
         store.applyNetworkChange()
-        await check(await waitForTor(240), "Tor connects")
+        // GitHub's Intel Macs are slow: Tor can need minutes there.
+        await check(await waitForTor(600), "Tor connects")
         let tab = self.tab(.tor)
         _ = await torAddress(tab, "Tor")
         for code in ["DE", "NL"] {

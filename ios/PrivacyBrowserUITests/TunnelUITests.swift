@@ -541,7 +541,8 @@ final class TunnelUITests: XCTestCase {
         let start = now()
         openSettings("Tor")
         app.switches["Tor"].switches.firstMatch.tap()
-        check(waitForTor(240), "Tor connects")
+        // GitHub's Intel Macs are slow: Tor can need minutes there.
+        check(waitForTor(600), "Tor connects")
         closeSettings(from: "Tor")
         chooseProfile("Tor")
         _ = torAddress("Tor")

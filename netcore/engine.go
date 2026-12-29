@@ -131,6 +131,10 @@ func (e *engine) apply(cfg *Config) error {
 		k.(*routedConn).closeIfMoved(e)
 		return true
 	})
+	if oldCfg != nil && oldCfg.TorSocksPort != 0 && oldCfg.TorSocksPort != cfg.TorSocksPort {
+		// Tor was turned off or started again: a page mustn't go on over it.
+		e.closeRoute(KindTor)
+	}
 	return nil
 }
 
