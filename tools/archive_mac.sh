@@ -21,6 +21,9 @@ xcodebuild archive -project ios/PrivacyBrowser.xcodeproj -scheme PrivacyBrowser 
   -destination 'generic/platform=macOS,variant=Mac Catalyst' -derivedDataPath "$DERIVED" -archivePath "$ARCHIVE" \
   ${BUILD:+"CURRENT_PROJECT_VERSION=$BUILD"} CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= -quiet
 
+# Apple refuses a Mac app with files that only their owner can read.
+chmod -R go+rX "$ARCHIVE/Products"
+
 APP=$ARCHIVE/Products/Applications/PrivacyBrowser.app/Contents
 info() { plutil -extract "$1" raw "$APP/Info.plist"; }
 [[ -f $APP/Info.plist ]] || stop "The archive has no app in it."

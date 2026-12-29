@@ -39,6 +39,9 @@ if [[ $MAC ]]; then
   NESTED=$(grep -vxE "$APP/Contents/MacOS/libevent[-0-9.a-z]*\.dylib" <<< "$NESTED" || true)
   PROGRAMS=$(find "$APP/Contents/MacOS" -type f ! -name '*.dylib' -exec basename {} \; | sort | xargs)
   [[ $PROGRAMS == "PrivacyBrowser tor" ]] || stop "The Mac app holds other programs than it should: $PROGRAMS"
+  # Apple refuses these.
+  CLOSED=$(find "$APP" ! -type l ! -perm -044)
+  [[ -z $CLOSED ]] || stop "Not every user of a Mac could read these: $CLOSED"
 fi
 [[ -z $NESTED ]] || stop "The app has code inside it that needs its own signature: $NESTED"
 
@@ -76,6 +79,10 @@ cat > "$WORK/options.plist" <<'PLIST'
   <key>teamID</key><string>28N8SZTF84</string>
 </dict></plist>
 PLIST
+
+# The files Xcode adds while signing have to be readable by every user of a Mac, or
+# Apple refuses the app. $WORK, with the key in it, stays closed to others.
+umask 022
 
 # Anyone can read the log of a run on GitHub, so show only what went wrong, and
 # leave out names and addresses.
