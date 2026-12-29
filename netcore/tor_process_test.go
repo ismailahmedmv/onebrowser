@@ -245,7 +245,7 @@ func TestTorWithoutSocksPort(t *testing.T) {
 			bufio.NewReader(b).ReadString('\n')
 			b.Write([]byte("250-net/listeners/socks=" + answer + "\r\n250 OK\r\n"))
 		}()
-		p, err := newTorControl(a, nil).socksPort()
+		p, err := newTorControl(a, nil, nil, nil).socksPort()
 		if p != want || (err == nil) != (want != 0) {
 			t.Errorf("%q: port %d, %v", answer, p, err)
 		}

@@ -97,6 +97,10 @@ func (e *engine) apply(cfg *Config) error {
 		profiles[p.ID] = p
 		routeKeys[p.ID] = routeKey(p)
 	}
+	for id, p := range torCountryProfiles {
+		profiles[id] = p
+		routeKeys[id] = id
+	}
 
 	e.mu.Lock()
 	old, oldKeys, oldCfg := e.outbounds, e.routeKeys, e.cfg
@@ -120,6 +124,9 @@ func (e *engine) apply(cfg *Config) error {
 	for _, o := range old {
 		o.Close()
 	}
+	if !cfg.usesTorCountry() {
+		torExits.release()
+	}
 	e.routed.Range(func(k, _ any) bool {
 		k.(*routedConn).closeIfMoved(e)
 		return true
@@ -130,7 +137,10 @@ func (e *engine) apply(cfg *Config) error {
 // routeKey is everything about a profile that decides where its traffic goes.
 func routeKey(p *Profile) string {
 	server := *p
-	server.Name, server.Country, server.Bypass = "", "", nil
+	server.Name, server.Bypass = "", nil
+	if p.Kind != KindTor { // there it's where the traffic leaves
+		server.Country = ""
+	}
 	b, _ := json.Marshal(server)
 	return string(b)
 }
@@ -152,18 +162,25 @@ func (r *routedConn) closeIfMoved(e *engine) bool {
 }
 
 // closeRoute closes the open connections that go out through profile id, so
-// that a web view makes new ones. One that is still being made is closed as
+// that a web view makes new ones. "tor" stands for every Tor profile. One that is still being made is closed as
 // soon as it's there: it may have started on the old way out.
 func (e *engine) closeRoute(id string) {
+	var keys []string
 	e.mu.RLock()
-	key, ok := e.routeKeys[id]
+	for pid, key := range e.routeKeys {
+		if pid == id || id == KindTor && e.profiles[pid].Kind == KindTor {
+			keys = append(keys, key)
+		}
+	}
 	e.mu.RUnlock()
-	if !ok {
+	if len(keys) == 0 {
 		return
 	}
 	e.moves.Add(1) // for plain http, which isn't in routed
-	count, _ := e.closings.LoadOrStore(key, new(atomic.Int64))
-	count.(*atomic.Int64).Add(1)
+	for _, key := range keys {
+		count, _ := e.closings.LoadOrStore(key, new(atomic.Int64))
+		count.(*atomic.Int64).Add(1)
+	}
 	e.routed.Range(func(k, _ any) bool {
 		k.(*routedConn).closeIfMoved(e)
 		return true
@@ -282,6 +299,9 @@ func (e *engine) makeOutbound(ctx context.Context, p *Profile) (Outbound, error)
 			return nil, errors.New("Tor isn't running")
 		}
 		torAddr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+		if country := p.torCountry(); country != "" {
+			return &countryOutbound{exits: torExits, socks: torAddr, key: p.ID, country: country}, nil
+		}
 		// Tor keeps circuits apart by SOCKS user name (IsolateSOCKSAuth), so
 		// each Tor profile gets its own circuits.
 		return &socksOutbound{

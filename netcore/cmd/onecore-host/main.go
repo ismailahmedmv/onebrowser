@@ -220,6 +220,9 @@ func (h *host) call(method string, raw json.RawMessage) (any, error) {
 		return onecore.TorSocksPort(), nil
 	case "torStatus":
 		return rawJSON(onecore.TorStatusJSON()), nil
+	case "torCountries":
+		list, err := onecore.TorExitCountriesJSON()
+		return rawJSON(list), err
 	case "torDisable":
 		return true, onecore.TorDisable()
 	case "torNewIdentity":
