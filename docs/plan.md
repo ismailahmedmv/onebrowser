@@ -125,8 +125,12 @@ Take a line out when someone has tried it, and say here if it failed.
   that isn't on a circuit ending in that country. No exit there means the page
   doesn't open. The country is where Tor's country file puts the exit's address;
   a few exits send traffic out from another one, as with Tor's own setting. The
-  exit country in Settings still holds for plain Tor. `TestTorCountries` checks
-  all this against a small Tor network of real tor programs; bridges aren't in it.
+  exit country in Settings goes the same way, because Tor itself keeps using some
+  circuits of the country before after its `ExitNodes` changes (seen on the real
+  network on 29 December 2026). `TestTorCountries` checks
+  all this against a small Tor network of real tor programs, and
+  `TestRealTorCountries` on the real one (Tunnel tests, app `engine`); bridges
+  aren't in them.
 - A site rule to a server or Tor moves the whole tab, so everything the site's
   page loads goes along (`ruleAfter` in each app). It stays there while the page
   itself leads to another site (a sign-in, a payment, a redirect) and in windows
