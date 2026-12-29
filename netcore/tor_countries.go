@@ -547,8 +547,14 @@ func (s *exitSession) circuit(ctx context.Context, key, country, port string, av
 
 	s.mu.Lock()
 	c := s.current[key]
+	fresh := c == nil
 	usable := c != nil && c.ok && !c.closed && c.country == country && !avoid[c.exit] && time.Since(c.since) < circuitLife
 	s.mu.Unlock()
+	if fresh {
+		if err := s.connected(ctx); err != nil {
+			return nil, err
+		}
+	}
 	list, err := s.exits()
 	if err != nil {
 		return nil, err
@@ -599,6 +605,27 @@ func (s *exitSession) circuit(ctx context.Context, key, country, port string, av
 		failed[exit.fp] = true
 	}
 	return nil, why
+}
+
+// connected waits until Tor has connected, as Tor itself does with a page
+// opened too early.
+func (s *exitSession) connected(ctx context.Context) error {
+	for {
+		lines, err := s.ctrl.command("GETINFO status/circuit-established")
+		if err != nil {
+			return err
+		}
+		if strings.HasSuffix(lines[0], "=1") {
+			return nil
+		}
+		select {
+		case <-time.After(500 * time.Millisecond):
+		case <-ctx.Done():
+			return context.Cause(ctx)
+		case <-s.done:
+			return errTorControl
+		}
+	}
 }
 
 // retire takes a profile's circuit out of use, any circuit or only this one.

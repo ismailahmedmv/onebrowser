@@ -33,9 +33,28 @@ func TestRealTorCountries(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer StopTor()
+	// A page opened before Tor has connected waits for it.
+	early := make(chan error, 1)
+	go func() {
+		e, err := newEngine(&Config{Token: strings.Repeat("t", 32), TorSocksPort: TorSocksPort()}, nil, func(string) {})
+		if err == nil {
+			defer e.close()
+			ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+			defer cancel()
+			var c net.Conn
+			if c, err = e.dial(ctx, "tor-se", "check.torproject.org:443"); err == nil {
+				c.Close()
+			}
+		}
+		early <- err
+	}()
 	start := time.Now()
 	waitForTor(t, 4*time.Minute, "Tor to connect", func() bool { return strings.Contains(TorStatusJSON(), `"progress":100`) })
 	t.Logf("connected after %v", time.Since(start).Round(time.Second))
+
+	if err := <-early; err != nil {
+		t.Errorf("a page opened early: %v", err)
+	}
 
 	// What Tor says meanwhile, shown when something fails.
 	ctrl, err := tor.control()
