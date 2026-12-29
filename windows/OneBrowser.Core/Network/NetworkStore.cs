@@ -295,7 +295,7 @@ public sealed class NetworkStore
     {
         if (CountryProfile.TorCountry(id) is not { } country) return Profiles;
         var list = Profiles.ToList();
-        list.Insert(list.FindLastIndex(p => p.Kind is ProfileKind.Direct or ProfileKind.Tor) + 1, country);
+        list.Insert(list.FindLastIndex(p => p.Kind == ProfileKind.Direct || p.Kind == ProfileKind.Tor) + 1, country);
         return list;
     }
 
