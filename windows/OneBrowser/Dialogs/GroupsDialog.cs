@@ -74,8 +74,34 @@ internal static class GroupsDialog
         panel.Children.Add(Ui.Combo("Colour", TabGroup.Colours.Select(c => c.Key).ToList(), k => char.ToUpperInvariant(k[0]) + k[1..], colour, k => colour = k));
         string? profileId = editing?.ProfileId;
         var choices = new List<CountryProfile?> { null };
-        choices.AddRange(store.Profiles);
-        panel.Children.Add(Ui.Combo("Country", choices, p => p == null ? "Default (follows the app)" : p.Flag + " " + p.Name, store.Profile(profileId), p => profileId = p?.Id));
+        choices.AddRange(store.Choices(profileId));
+        var tor = new ComboBox { Header = "Or a Tor country", MinWidth = 260, PlaceholderText = "Choose a Tor country…" };
+        // Not Ui.Combo: "Default" has no profile, and choosing here empties the other list.
+        var country = new ComboBox { Header = "Country", MinWidth = 260 };
+        foreach (var p in choices)
+            country.Items.Add(new ComboBoxItem { Content = p == null ? "Default (follows the app)" : p.Flag + " " + p.Name, Tag = p?.Id });
+        country.SelectedIndex = Math.Max(0, choices.FindIndex(p => p?.Id == profileId));
+        country.SelectionChanged += (_, _) =>
+        {
+            if (country.SelectedItem is not ComboBoxItem item) return;
+            profileId = item.Tag as string;
+            tor.SelectedIndex = -1;
+        };
+        tor.SelectionChanged += (_, _) =>
+        {
+            if (tor.SelectedItem is not ComboBoxItem { Tag: string id }) return;
+            profileId = id;
+            country.SelectedIndex = -1;
+        };
+        panel.Children.Add(country);
+        panel.Children.Add(tor);
+        panel.Children.Add(Ui.Note("If Tor has no exit in the country, pages don't open. They never use another country or your own address. Choosing one turns Tor on if it's off."));
+        _ = FillAsync();
+        async Task FillAsync()
+        {
+            foreach (var c in await services.Network.Tor.CountriesAsync())
+                tor.Items.Add(new ComboBoxItem { Content = c.Label, Tag = CountryProfile.Tor(c.Code).Id });
+        }
         var error = Ui.Note("");
         panel.Children.Add(error);
         panel.Children.Add(Ui.Button(editing == null ? "Create group" : "Save", () =>
@@ -93,6 +119,7 @@ internal static class GroupsDialog
                 group = editing with { Name = n, Colour = colour, ProfileId = profileId };
                 store.UpdateGroup(group);
             }
+            store.TurnTorOnFor(profileId);
             _ = services.Network.ApplyAsync();
             saved(group);
         }, accent: true));

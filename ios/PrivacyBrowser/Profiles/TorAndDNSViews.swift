@@ -90,6 +90,77 @@ struct TorSettingsView: View {
     }
 }
 
+/// The countries Tor can leave from, for a tab group.
+struct TorCountryList: View {
+    @Binding var profileID: String
+    @Environment(AppNetwork.self) private var network
+    @Environment(\.dismiss) private var dismiss
+    @State private var search = ""
+
+    var body: some View {
+        let known = network.tor.exitCountries
+        List {
+            Section {
+                ForEach(TorCountries.list(known).filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }, id: \.code) { country in
+                    let id = BrowsingProfile.tor(country: country.code).id
+                    Button {
+                        profileID = id
+                        dismiss()
+                    } label: {
+                        HStack {
+                            Text("\(BrowsingProfile.flag(for: country.code)) \(country.name)").foregroundStyle(Color.primary)
+                            Spacer()
+                            if let detail = country.detail { Text(detail).font(.caption).foregroundStyle(Color.quietText) }
+                            if id == profileID { Image(systemName: "checkmark").foregroundStyle(Color.accentColor) }
+                        }
+                        .contentShape(.rect)
+                    }
+                    .accessibilityAddTraits(id == profileID ? .isSelected : [])
+                    .accessibilityIdentifier("torCountry-\(country.code)")
+                }
+            } footer: {
+                Text(known.isEmpty
+                    ? "Tor hasn't connected yet, so some of these may have no exit. Choosing a country turns Tor on if it's off."
+                    : "Countries where Tor has exits now. Choosing one turns Tor on if it's off.")
+            }
+        }
+        .searchable(text: $search)
+        .navigationTitle("Tor Country")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// The same choice as a menu, for the tab that's open.
+struct TorCountryMenu: View {
+    let choose: (String) -> Void
+    @Environment(AppNetwork.self) private var network
+
+    var body: some View {
+        Menu("Tor Country") {
+            ForEach(TorCountries.list(network.tor.exitCountries), id: \.code) { country in
+                Button("\(BrowsingProfile.flag(for: country.code)) \(country.name)") { choose(country.code) }
+            }
+        }
+    }
+}
+
+enum TorCountries {
+    struct Row {
+        var code: String
+        var name: String
+        var detail: String?
+    }
+
+    /// Countries with exits by name, or all countries while Tor hasn't said.
+    static func list(_ known: [TorExitCountry]) -> [Row] {
+        guard !known.isEmpty else { return Countries.all.map { Row(code: $0.code, name: $0.name) } }
+        let exits = Dictionary(known.map { ($0.code.uppercased(), $0) }) { first, _ in first }
+        return Countries.all.compactMap { country in
+            exits[country.code].map { Row(code: country.code, name: country.name, detail: $0.detail) }
+        }
+    }
+}
+
 /// Settings > Private DNS.
 struct PrivateDNSView: View {
     @Environment(ProfileStore.self) private var profiles

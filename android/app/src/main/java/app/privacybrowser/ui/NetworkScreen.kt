@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -43,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import app.privacybrowser.browser.TabManager
 import app.privacybrowser.network.BridgeMode
 import app.privacybrowser.network.CountryProfile
+import app.privacybrowser.network.CountryProfiles
 import app.privacybrowser.network.DnsMode
 import app.privacybrowser.network.NetworkEngine
 import app.privacybrowser.network.ProfileKind
@@ -315,6 +318,11 @@ fun CountryPickerDialog(
     includeFollowDefault: Boolean = true,
 ) {
     val profiles = manager.network.profiles
+    var choosingTor by remember { mutableStateOf(false) }
+    if (choosingTor) {
+        TorCountryDialog(profiles, selectedId, onPick = { onPick(it); onDismiss() }, onDismiss = { choosingTor = false })
+        return
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Browse from") },
@@ -324,9 +332,58 @@ fun CountryPickerDialog(
                     val d = profiles.defaultProfile
                     PickRow("Default (${d.flag} ${d.name})", selectedId == null) { onPick(null); onDismiss() }
                 }
-                profiles.profiles.forEach { p ->
+                profiles.choices(selectedId).forEach { p ->
                     PickRow("${p.flag} ${p.name}", selectedId == p.id) { onPick(p.id); onDismiss() }
                 }
+                // Only for one tab: the default and site rules use the setting for all of Tor.
+                if (includeFollowDefault && manager.network.perTabProfiles) {
+                    TextButton(onClick = { choosingTor = true }) { Text("Choose a Tor country…") }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
+
+/** The countries Tor can leave from. [onPick] gets the profile's id, such as "tor-de". */
+@Composable
+fun TorCountryDialog(profiles: CountryProfiles, selectedId: String?, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    var search by remember { mutableStateOf("") }
+    val json = profiles.torCountriesJson
+    val all = remember(json) { profiles.torCountries }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Tor country") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = search,
+                    onValueChange = { search = it },
+                    label = { Text("Search") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                LazyColumn(Modifier.weight(1f, fill = false)) {
+                    items(all.filter { it.name.contains(search.trim(), ignoreCase = true) }, key = { it.code }) { country ->
+                        val id = CountryProfile.tor(country.code).id
+                        ListItem(
+                            headlineContent = { Text("${CountryProfile.flag(country.code)} ${country.name}") },
+                            supportingContent = country.detail?.let { { Text(it) } },
+                            leadingContent = { RadioButton(selected = selectedId == id, onClick = null) },
+                            modifier = Modifier.clickable { onPick(id); onDismiss() }.testTag("torCountry-${country.code}"),
+                        )
+                    }
+                }
+                Text(
+                    if (all.any { it.exits != null }) {
+                        "Countries where Tor has exits now. Choosing one turns Tor on if it's off."
+                    } else {
+                        "Tor hasn't connected yet, so some of these may have no exit. Choosing a country turns Tor on if it's off."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },

@@ -397,14 +397,22 @@ struct GroupEditor: View {
                 Section {
                     Picker("Country", selection: $profileID) {
                         Text("Default (\(profiles.defaultProfile.flag) \(profiles.defaultProfile.name))").tag("")
-                        ForEach(profiles.profiles) { profile in
+                        ForEach(profiles.choices(including: profileID)) { profile in
                             Text("\(profile.flag) \(profile.name)").tag(profile.id)
                         }
                     }
                     .pickerStyle(.inline)
                     .labelsHidden()
+                    NavigationLink("Choose a Tor Country…") {
+                        TorCountryList(profileID: $profileID)
+                    }
+                    .accessibilityIdentifier("chooseTorCountry")
                 } header: {
                     Text("Country")
+                } footer: {
+                    if BrowsingProfile.torCountry(id: profileID) != nil {
+                        Text("If Tor has no exit in this country, pages don't open. They never use another country or your own address.")
+                    }
                 }
                 Section {
                     Label("Tabs share logins and cookies", systemImage: "person.2")

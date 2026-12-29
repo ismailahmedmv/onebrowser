@@ -603,6 +603,25 @@ class TunnelUiTest {
         closeNetworkSettings()
     }
 
+    /** Makes a group and gives its first tab. */
+    private fun group(name: String, profileId: String): app.privacybrowser.browser.BrowserTab {
+        val manager = manager
+        lateinit var tab: app.privacybrowser.browser.BrowserTab
+        compose.runOnUiThread {
+            manager.createGroup(name, app.privacybrowser.network.GroupColour.Teal, profileId)
+            tab = manager.selected!!
+        }
+        compose.waitForIdle()
+        return tab
+    }
+
+    private fun checkNothingOpens(what: String) {
+        type("https://api.country.is/")
+        waitFor(60) { "country" in text() || onTab { it.loadError } != null }
+        val answer = runCatching { JSONObject(text()) }.getOrNull()
+        check(answer == null, "$what: nothing opens (${answer ?: onTab { it.loadError }})")
+    }
+
     /** The real Tor network, lightly: a handful of small pages. */
     @Test fun t10_torAndCountries() {
         val start = now()
@@ -630,6 +649,29 @@ class TunnelUiTest {
         val after = torAddress("After a new address")
         check(before != null && after != null && before.first != after.first, "New Tor address: ${before?.first} becomes ${after?.first}")
         check(after?.second == "NL", "The exit country stays NL after a new address: ${after?.second}")
+        // Two groups in two countries at the same time, whatever the setting
+        // for all of Tor says (NL now).
+        val groups = listOf("DE", "SE").associateWith { code -> group("Group $code", "tor-${code.lowercase()}") }
+        for (code in listOf("DE", "SE", "DE")) {
+            compose.runOnUiThread { manager.select(groups.getValue(code)) }
+            compose.waitForIdle()
+            val place = torAddress("Group in $code")
+            check(place?.second == code, "Group in $code: a site sees ${place?.second}")
+        }
+        // Antarctica has no exit, so nothing may open.
+        group("Antarctica", "tor-aq")
+        checkNothingOpens("Group in a country without exits")
+        compose.runOnUiThread {
+            manager.network.profiles.torEnabled = false
+            manager.applyNetworkChange()
+            manager.select(groups.getValue("DE"))
+        }
+        compose.waitForIdle()
+        checkNothingOpens("Group in DE with Tor off")
+        compose.runOnUiThread {
+            manager.network.profiles.torEnabled = true
+            manager.applyNetworkChange()
+        }
         val asked = events(start).filter { it.kind == "dns" && ("torproject" in it.host || "country.is" in it.host) }
         check(asked.isEmpty(), "The network's DNS isn't asked for sites opened with Tor" + asked.joinToString("") { " ${it.host}" })
         checkOnionStaysInTor()

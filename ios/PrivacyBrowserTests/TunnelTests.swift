@@ -368,7 +368,23 @@ final class TunnelTests: XCTestCase {
         let after = await torAddress(tab, "After a new address")
         await check(before.ip != after.ip && !after.ip.isEmpty, "New Tor address: \(before.ip) becomes \(after.ip)")
         await check(after.country == "NL", "The exit country stays NL after a new address: \(after.country)")
+        // Two groups in two countries at the same time, whatever the setting
+        // for all of Tor says (NL now).
+        store.createGroup(name: "Germany", colour: .teal, profileID: "tor-de")
+        let german = try XCTUnwrap(store.selected)
+        store.createGroup(name: "Sweden", colour: .blue, profileID: "tor-se")
+        let swedish = try XCTUnwrap(store.selected)
+        for (tab, code) in [(german, "DE"), (swedish, "SE"), (german, "DE")] {
+            let place = await torAddress(tab, "Group in \(code)")
+            await check(place.country == code, "Group in \(code): a site sees \(place.country)")
+        }
+        // Antarctica has no exit, so nothing may open.
+        store.createGroup(name: "Antarctica", colour: .pink, profileID: "tor-aq")
+        let nowhere = await answer(try XCTUnwrap(store.selected), "https://api.country.is/", "country")
+        await check(nowhere == nil, "Group in a country without exits opens nothing: \(nowhere ?? [:])")
         profiles.torEnabled = false
         store.applyNetworkChange()
+        let off = await answer(german, "https://api.country.is/", "country")
+        await check(off == nil, "Group in DE opens nothing with Tor off: \(off ?? [:])")
     }
 }

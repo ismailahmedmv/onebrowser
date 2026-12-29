@@ -76,6 +76,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.privacybrowser.browser.BrowserTab
 import app.privacybrowser.browser.TabManager
+import app.privacybrowser.network.CountryProfile
 import app.privacybrowser.network.GroupColour
 import app.privacybrowser.network.TabGroup
 
@@ -357,6 +358,7 @@ fun GroupEditorDialog(manager: TabManager, existing: TabGroup?, onDismiss: () ->
     var name by remember { mutableStateOf(existing?.name.orEmpty()) }
     var colour by remember { mutableStateOf(existing?.colour ?: GroupColour.Teal) }
     var profileId by remember { mutableStateOf(existing?.profileId) }
+    var choosingTor by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
 
     AlertDialog(
@@ -389,7 +391,15 @@ fun GroupEditorDialog(manager: TabManager, existing: TabGroup?, onDismiss: () ->
                 Text("Country", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp))
                 val d = profiles.defaultProfile
                 CountryRow("Default (${d.flag} ${d.name})", profileId == null) { profileId = null }
-                profiles.profiles.forEach { p -> CountryRow("${p.flag} ${p.name}", profileId == p.id) { profileId = p.id } }
+                profiles.choices(profileId).forEach { p -> CountryRow("${p.flag} ${p.name}", profileId == p.id) { profileId = p.id } }
+                TextButton(onClick = { choosingTor = true }, modifier = Modifier.testTag("chooseTorCountry")) { Text("Choose a Tor country…") }
+                if (CountryProfile.torCountry(profileId) != null) {
+                    Text(
+                        "If Tor has no exit in this country, pages don't open. They never use another country or your own address.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 Text(
                     "Tabs in this group share cookies, logins and site data with each other only. Other groups, " +
                         "ungrouped tabs and private tabs can't see them. New tabs opened from a tab in this group join the group.",
@@ -417,6 +427,9 @@ fun GroupEditorDialog(manager: TabManager, existing: TabGroup?, onDismiss: () ->
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+    if (choosingTor) {
+        TorCountryDialog(profiles, profileId, onPick = { profileId = it }, onDismiss = { choosingTor = false })
+    }
     if (confirmDelete && existing != null) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },

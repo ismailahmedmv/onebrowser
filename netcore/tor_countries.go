@@ -73,7 +73,7 @@ func SetTorControl(address, cookieHex string) { torExits.setControl(address, coo
 func TorExitCountriesJSON() (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	s, err := torExits.get(ctx)
+	s, err := torExits.toAsk(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -135,7 +135,31 @@ func (c *countryExits) get(ctx context.Context) (*exitSession, error) {
 	if c.session != nil && !c.session.ended() {
 		return c.session, nil
 	}
-	c.session = nil
+	s, err := c.open(ctx,
+		"SETEVENTS CIRC STREAM SIGNAL CONF_CHANGED",
+		// Last, so that no stream waits before the events come.
+		"SETCONF __LeaveStreamsUnattached=1")
+	c.session = s
+	return s, err
+}
+
+// toAsk returns a session for questions only. Without an open one it makes one
+// that leaves Tor as it is, and that ends with ctx.
+func (c *countryExits) toAsk(ctx context.Context) (*exitSession, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.session != nil && !c.session.ended() {
+		return c.session, nil
+	}
+	s, err := c.open(ctx)
+	if err == nil {
+		context.AfterFunc(ctx, s.ctrl.close)
+	}
+	return s, err
+}
+
+// open connects, signs in and sends cmds. It is called with c.mu held.
+func (c *countryExits) open(ctx context.Context, cmds ...string) (*exitSession, error) {
 	if c.address == "" {
 		return nil, errTorControl
 	}
@@ -157,18 +181,12 @@ func (c *countryExits) get(ctx context.Context) (*exitSession, error) {
 		building: map[string]*sync.Mutex{},
 	}
 	s.ctrl = newTorControl(conn, nil, s.event, func() { close(s.done) })
-	for _, cmd := range []string{
-		strings.TrimSpace("AUTHENTICATE " + c.cookie),
-		"SETEVENTS CIRC STREAM SIGNAL CONF_CHANGED",
-		// Last, so that no stream waits before the events come.
-		"SETCONF __LeaveStreamsUnattached=1",
-	} {
+	for _, cmd := range append([]string{strings.TrimSpace("AUTHENTICATE " + c.cookie)}, cmds...) {
 		if _, err := s.ctrl.command(cmd); err != nil {
 			s.ctrl.close()
 			return nil, fmt.Errorf("%w: %v", errTorControl, err)
 		}
 	}
-	c.session = s
 	return s, nil
 }
 

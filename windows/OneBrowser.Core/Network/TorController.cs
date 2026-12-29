@@ -118,6 +118,19 @@ public sealed class TorController
         Changed?.Invoke();
     }
 
+    /// <summary>Where Tor has exits, or all countries while it isn't connected.</summary>
+    public async Task<IReadOnlyList<TorExitCountry>> CountriesAsync()
+    {
+        if (State == Phase.Ready && _countries == null)
+        {
+            try { _countries = await _host.CallAsync("torCountries"); }
+            catch (EngineException) { }
+        }
+        return TorExitCountry.List(_countries);
+    }
+
+    private JsonNode? _countries;
+
     /// <summary>New Tor circuits, so sites see a different address.</summary>
     public Task NewIdentityAsync() => _host.CallAsync("torNewIdentity");
 

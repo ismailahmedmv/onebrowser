@@ -77,6 +77,22 @@ struct BrowsingProfile: Codable, Identifiable, Hashable {
     static let direct = BrowsingProfile(id: directID, name: "Direct", kind: .direct)
     static let tor = BrowsingProfile(id: torID, name: "Tor", kind: .tor)
 
+    /// Tor leaving in one country, "tor-de" for Germany. Not saved anywhere:
+    /// the id says it all, and the network engine knows every one of them
+    /// (netcore/tor_countries.go). Several work at the same time.
+    static func tor(country code: String) -> BrowsingProfile {
+        let name = Locale.current.localizedString(forRegionCode: code.uppercased()) ?? code.uppercased()
+        return BrowsingProfile(id: "\(torID)-\(code.lowercased())", name: "Tor: \(name)", country: code.uppercased(), kind: .tor)
+    }
+
+    /// The profile for an id such as "tor-de", nil for any other.
+    static func torCountry(id: String?) -> BrowsingProfile? {
+        guard let id, id.hasPrefix("\(torID)-") else { return nil }
+        let code = id.dropFirst(torID.count + 1)
+        guard code.count == 2, code.allSatisfy({ ("a"..."z").contains($0) }) else { return nil }
+        return tor(country: String(code))
+    }
+
     init(id: String = UUID().uuidString.lowercased(), name: String, country: String? = nil, kind: ProfileKind,
          host: String? = nil, port: Int? = nil, username: String? = nil, password: String? = nil) {
         self.id = id
@@ -97,7 +113,7 @@ struct BrowsingProfile: Codable, Identifiable, Hashable {
     var subtitle: String {
         switch kind {
         case .direct: "No proxy"
-        case .tor: "The Tor network"
+        case .tor: country == nil ? "The Tor network" : "The Tor network, leaving in this country only"
         default:
             if let host, let port { "\(kind.name) · \(host):\(port)" } else { kind.name }
         }
@@ -275,7 +291,18 @@ final class ProfileStore {
 
     func profile(id: String?) -> BrowsingProfile? {
         guard let id else { return nil }
-        return profiles.first { $0.id == id }
+        // Also while Tor is off: its pages then stay closed, rather than
+        // going out through the default.
+        return BrowsingProfile.torCountry(id: id) ?? profiles.first { $0.id == id }
+    }
+
+    /// The profiles to offer where `id` is chosen now. A Tor country is only
+    /// among them once it's chosen; the full list is TorCountryList.
+    func choices(including id: String?) -> [BrowsingProfile] {
+        guard let country = BrowsingProfile.torCountry(id: id) else { return profiles }
+        var all = profiles
+        all.insert(country, at: all.lastIndex { $0.kind == .direct || $0.kind == .tor }.map { $0 + 1 } ?? 0)
+        return all
     }
 
     /// The profile for a new tab. Falls back to Direct only if the chosen one
@@ -407,18 +434,20 @@ final class ProfileStore {
         if let doh = dohURL(presets: presets) {
             dns = DNS(mode: "doh", url: doh.url, bootstrap: doh.bootstrap.isEmpty ? nil : doh.bootstrap)
         }
-        let known = Set(profiles.map(\.id))
+        // The engine has the Tor countries without being told.
+        let ids = Set(profiles.map(\.id))
+        let known = { (id: String) in ids.contains(id) || BrowsingProfile.torCountry(id: id) != nil }
         let config = Config(
             token: token,
             profiles: profiles,
             dns: dns,
-            rules: rules.filter { known.contains($0.profileId) || $0.profileId == BrowsingProfile.directID },
+            rules: rules.filter { known($0.profileId) || $0.profileId == BrowsingProfile.directID },
             torSocksPort: torEnabled ? torSocksPort : 0,
             // Groups that follow the default sign in as "app", so changing
             // the default moves them too.
-            appProfile: known.contains(defaultProfileID) ? defaultProfileID : BrowsingProfile.directID,
+            appProfile: known(defaultProfileID) ? defaultProfileID : BrowsingProfile.directID,
             aliases: Dictionary(uniqueKeysWithValues: groups.map { group in
-                (group.engineUser, group.profileID.flatMap { known.contains($0) ? $0 : nil } ?? "app")
+                (group.engineUser, group.profileID.flatMap { known($0) ? $0 : nil } ?? "app")
             })
         )
         let encoder = JSONEncoder()
