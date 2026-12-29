@@ -149,7 +149,9 @@ jobs:
       (inputs.device == 'Mac' || inputs.device == 'all' && !inputs.archive)
     # Not on xcode-27: the Mac app has no CTor and doesn't need it, and there it would
     # stand in line with the phones.
-    runs-on: macos-26
+    runs-on: macos-15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
