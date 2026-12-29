@@ -29,8 +29,10 @@ const result = await (await guardedPage()).evaluate(() => {
   const out = {};
   const last = () => typeof window[window.length - 1].RTCPeerConnection;
   out.top = typeof window.RTCPeerConnection;
+  out.webTransport = typeof window.WebTransport;
   const a = document.createElement('iframe'); document.body.appendChild(a);
   out.contentWindow = typeof a.contentWindow.RTCPeerConnection;
+  out.webTransportInFrame = typeof a.contentWindow.WebTransport;
   document.body.appendChild(document.createElement('iframe')); out.appendChild = last();
   document.body.append(document.createElement('iframe')); out.append = last();
   const d = document.createElement('div'); d.innerHTML = '<iframe></iframe>'; document.body.append(d); out.innerHTML = last();
