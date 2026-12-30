@@ -11,7 +11,7 @@ on:
         description: Tests to run, such as t06_leaks on Android or test06Leaks on iPhone (empty for all)
         default: ""
       app:
-        description: all, android, iphone, mac or windows
+        description: all, android, iphone, mac, windows or engine (Tor countries alone, a few minutes)
         default: all
       intel:
         description: For iPhone, on GitHub's Intel Macs. Often a shorter wait, but iOS 26 and slower
@@ -25,6 +25,27 @@ concurrency:
   group: tunnels-${{ github.sha }}-${{ inputs.app }}-${{ inputs.intel }}
 
 jobs:
+  engine:
+    name: Engine on the real Tor network
+    if: ${{ inputs.app == 'all' || inputs.app == 'engine' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: netcore/go.mod
+          cache-dependency-path: netcore/go.sum
+      - name: Tor countries
+        working-directory: netcore
+        env:
+          ONECORE_REAL_TOR: "1"
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends tor tor-geoipdb
+          sudo systemctl stop tor || true
+          go test -run TestRealTorCountries -count=1 -v .
+
   android:
     name: Android
     if: ${{ inputs.app == 'all' || inputs.app == 'android' }}

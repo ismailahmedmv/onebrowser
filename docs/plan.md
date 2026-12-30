@@ -119,6 +119,18 @@ Take a line out when someone has tried it, and say here if it failed.
   see the phone's address, but one that makes up such a name can see which DNS
   server asks for it. WebView has no switch for it. WebKit in iOS 26 does the
   same (seen on an iOS 26.5 simulator on 29 December 2026, not on 27.2).
+- A tab group or a single tab can leave Tor in a country of its own, several at
+  once (`netcore/tor_countries.go`): the engine builds those circuits itself on
+  Tor's control port, with Tor's own first two relays, and closes any connection
+  that isn't on a circuit ending in that country. No exit there means the page
+  doesn't open. The country is where Tor's country file puts the exit's address;
+  a few exits send traffic out from another one, as with Tor's own setting. The
+  exit country in Settings goes the same way, because Tor itself keeps using some
+  circuits of the country before after its `ExitNodes` changes (seen on the real
+  network on 29 December 2026). `TestTorCountries` checks
+  all this against a small Tor network of real tor programs, and
+  `TestRealTorCountries` on the real one (Tunnel tests, app `engine`); bridges
+  aren't in them.
 - A site rule to a server or Tor moves the whole tab, so everything the site's
   page loads goes along (`ruleAfter` in each app). It stays there while the page
   itself leads to another site (a sign-in, a payment, a redirect) and in windows

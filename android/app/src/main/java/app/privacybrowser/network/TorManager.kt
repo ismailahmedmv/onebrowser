@@ -135,6 +135,7 @@ class TorManager(private val context: Context) {
 
             override fun onServiceDisconnected(name: ComponentName) {
                 control = null
+                onecore.Onecore.setTorControl("", "")
                 main.post { state = State.Failed("Tor stopped.") }
             }
         }
@@ -171,6 +172,9 @@ class TorManager(private val context: Context) {
             }
             controlSocket = socket
             control = conn
+            // For the engine's own connection, which gives profiles with a
+            // country their circuits. TorService lets this app in without a cookie.
+            onecore.Onecore.setTorControl("unix:$path", "")
             watch(conn)
             readSocksPort()
             runCatching { conn.getInfo("status/bootstrap-phase") }.getOrNull()?.let(::showProgress)

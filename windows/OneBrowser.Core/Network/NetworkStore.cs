@@ -23,6 +23,34 @@ public sealed record ProfileKind(string Key, string DisplayName, int DefaultPort
     public static ProfileKind FromKey(string? key) => All.FirstOrDefault(k => k.Key == key) ?? Direct;
 }
 
+/// <summary>A country to leave Tor from. Exits is null while Tor hasn't said how many it has there.</summary>
+public sealed record TorExitCountry(string Code, string Name, int? Exits)
+{
+    public string Label => $"{CountryProfile.FlagFor(Code)} {Name}" + Exits switch
+    {
+        null => "",
+        >= 50 => "   (many exits)",
+        >= 10 => "   (some exits)",
+        _ => "   (few, may be slow)",
+    };
+
+    /// <summary>The countries in the engine's answer by name, or all countries without one.</summary>
+    public static IReadOnlyList<TorExitCountry> List(JsonNode? answer)
+    {
+        var known = new List<TorExitCountry>();
+        if (answer is JsonArray array)
+            foreach (var o in array.OfType<JsonObject>())
+                if ((string?)o["code"] is { Length: 2 } code)
+                    known.Add(new(code.ToUpperInvariant(), CountryProfile.CountryName(code), (int?)o["exits"]));
+        if (known.Count == 0)
+            known = System.Globalization.CultureInfo.GetCultures(System.Globalization.CultureTypes.SpecificCultures)
+                .Select(c => { try { return new System.Globalization.RegionInfo(c.Name).TwoLetterISORegionName; } catch (ArgumentException) { return ""; } })
+                .Where(c => c.Length == 2 && c.All(char.IsAsciiLetterUpper)).Distinct()
+                .Select(c => new TorExitCountry(c, CountryProfile.CountryName(c), null)).ToList();
+        return known.OrderBy(c => c.Name, StringComparer.CurrentCulture).ToList();
+    }
+}
+
 /// <summary>
 /// One way out to the internet: straight out, the user's own server, or Tor.
 /// Kept as the engine's JSON so every field round-trips, VLESS settings included.
@@ -46,7 +74,7 @@ public sealed class CountryProfile
 
     public string Subtitle =>
         Kind == ProfileKind.Direct ? "No proxy" :
-        Kind == ProfileKind.Tor ? "The Tor network" :
+        Kind == ProfileKind.Tor ? (Country == null ? "The Tor network" : "The Tor network, leaving in this country only") :
         Host != null && Port != null ? $"{Kind.DisplayName} · {Host}:{Port}" : Kind.DisplayName;
 
     private string? Str(string key) => Json[key] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
@@ -59,6 +87,30 @@ public sealed class CountryProfile
     }
 
     public static CountryProfile DirectProfile { get; } = new(new JsonObject { ["id"] = DirectId, ["name"] = "Direct", ["kind"] = "direct" });
+    /// <summary>
+    /// Tor leaving in one country, "tor-de" for Germany. Not saved anywhere:
+    /// the id says it all, and the network engine knows every one of them
+    /// (netcore/tor_countries.go). Several work at the same time.
+    /// </summary>
+    public static CountryProfile Tor(string code) => new(new JsonObject
+    {
+        ["id"] = $"{TorId}-{code.ToLowerInvariant()}",
+        ["name"] = "Tor: " + CountryName(code),
+        ["country"] = code.ToUpperInvariant(),
+        ["kind"] = "tor",
+    });
+
+    /// <summary>The profile for an id such as "tor-de", null for any other.</summary>
+    public static CountryProfile? TorCountry(string? id) =>
+        id is { Length: 6 } && id.StartsWith(TorId + "-", StringComparison.Ordinal) && char.IsAsciiLetterLower(id[4]) && char.IsAsciiLetterLower(id[5])
+            ? Tor(id[4..]) : null;
+
+    public static string CountryName(string code)
+    {
+        try { return new System.Globalization.RegionInfo(code.ToUpperInvariant()).DisplayName; }
+        catch (ArgumentException) { return code.ToUpperInvariant(); }
+    }
+
     public static CountryProfile TorProfile { get; } = new(new JsonObject { ["id"] = TorId, ["name"] = "Tor", ["kind"] = "tor" });
 
     public static CountryProfile New(ProfileKind kind, string name = "", string? host = null, int? port = null)
@@ -232,7 +284,28 @@ public sealed class NetworkStore
     /// groups keep going to Tor (and fail) rather than going out directly.
     /// </summary>
     public CountryProfile? Profile(string? id) =>
-        id == null ? null : id == CountryProfile.TorId ? CountryProfile.TorProfile : Profiles.FirstOrDefault(p => p.Id == id);
+        id == null ? null : id == CountryProfile.TorId ? CountryProfile.TorProfile
+        : CountryProfile.TorCountry(id) ?? Profiles.FirstOrDefault(p => p.Id == id);
+
+    /// <summary>
+    /// The profiles to offer where this one is chosen now. A Tor country is
+    /// only among them once it's chosen; the full list is TorCountryDialog.
+    /// </summary>
+    public IReadOnlyList<CountryProfile> Choices(string? id)
+    {
+        if (CountryProfile.TorCountry(id) is not { } country) return Profiles;
+        var list = Profiles.ToList();
+        list.Insert(list.FindLastIndex(p => p.Kind == ProfileKind.Direct || p.Kind == ProfileKind.Tor) + 1, country);
+        return list;
+    }
+
+    /// <summary>Choosing a Tor country is asking for Tor.</summary>
+    public void TurnTorOnFor(string? id)
+    {
+        if (CountryProfile.TorCountry(id) == null || Prefs.TorEnabled) return;
+        Prefs.TorEnabled = true;
+        SavePrefs();
+    }
 
     public CountryProfile DefaultProfile => Profile(Prefs.DefaultProfileId) ?? CountryProfile.DirectProfile;
 
@@ -351,31 +424,45 @@ public sealed class NetworkStore
         }
         // Tor is always listed: with Tor off its port is 0 and the engine refuses it.
         IReadOnlyList<CountryProfile> profiles = Profiles.Any(p => p.Id == CountryProfile.TorId) ? Profiles : [.. Profiles, CountryProfile.TorProfile];
-        var known = profiles.Select(p => p.Id).ToHashSet();
+        // The engine has the Tor countries without being told.
+        var ids = profiles.Select(p => p.Id).ToHashSet();
+        bool Known(string id) => ids.Contains(id) || CountryProfile.TorCountry(id) != null;
         var rules = new JsonArray();
-        foreach (var r in Prefs.Rules.Where(r => known.Contains(r.ProfileId)))
+        foreach (var r in Prefs.Rules.Where(r => Known(r.ProfileId)))
             rules.Add(new JsonObject { ["site"] = r.Site, ["profileId"] = r.ProfileId });
         var config = new JsonObject
         {
             ["token"] = token,
-            ["profiles"] = new JsonArray(profiles.Select(p => (JsonNode?)p.Json.DeepClone()).ToArray()),
+            ["profiles"] = new JsonArray(profiles.Select(p => (JsonNode?)ForEngine(p)).ToArray()),
             ["dns"] = dns,
             ["rules"] = rules,
             ["torSocksPort"] = Prefs.TorEnabled ? torSocksPort : 0,
         };
-        if (appProfile != null && known.Contains(appProfile)) config["appProfile"] = appProfile;
+        if (appProfile != null && Known(appProfile)) config["appProfile"] = appProfile;
         if (Prefs.Groups.Count > 0)
         {
             var aliases = new JsonObject();
             foreach (var g in Prefs.Groups)
             {
-                aliases[g.EngineUser] = g.ProfileId != null && known.Contains(g.ProfileId) ? g.ProfileId : EngineUsers.App;
-                foreach (var id in Prefs.Rules.Select(r => r.ProfileId).Where(known.Contains).Distinct())
+                aliases[g.EngineUser] = g.ProfileId != null && Known(g.ProfileId) ? g.ProfileId : EngineUsers.App;
+                foreach (var id in Prefs.Rules.Select(r => r.ProfileId).Where(Known).Distinct())
                     aliases[g.RuleUser(id)] = id;
             }
             config["aliases"] = aliases;
         }
         return config.ToJsonString();
+    }
+
+    /// <summary>
+    /// With an exit country for all of Tor the engine makes sure of it: Tor
+    /// itself goes on using circuits of the country before.
+    /// </summary>
+    private JsonNode ForEngine(CountryProfile profile)
+    {
+        var json = profile.Json.DeepClone();
+        if (profile.Id == CountryProfile.TorId && Prefs.TorExitCountry.Trim() is { Length: 2 } code && code.All(char.IsAsciiLetter))
+            json["country"] = code.ToUpperInvariant();
+        return json;
     }
 
     // Saving
