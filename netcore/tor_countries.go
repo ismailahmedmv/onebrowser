@@ -57,6 +57,10 @@ var circuitBuildTimeout = 20 * time.Second
 // ErrNoExit means that Tor has no usable exit in the country.
 var ErrNoExit = errors.New("Tor has no working exit in this country right now")
 
+// describeWait is how long a country whose exits Tor doesn't have the
+// descriptions of yet may take. Shorter in tests.
+var describeWait = 20 * time.Second
+
 var errNoSite = errors.New("Tor couldn't reach the site from this country")
 
 var errTorControl = errors.New("Tor can't choose countries right now")
@@ -566,8 +570,11 @@ func (s *exitSession) circuit(ctx context.Context, key, country, port string, av
 	if err != nil {
 		return nil, err
 	}
-	if usable && s.allows(c.exit, port) {
-		return c, nil
+	if usable {
+		// Without a description now, the exit is still the one it was.
+		if d := s.descriptor(c.exit); !d.known || policyAllows(d.policy, port) {
+			return c, nil
+		}
 	}
 	s.retire(key, nil)
 
@@ -585,9 +592,20 @@ func (s *exitSession) circuit(ctx context.Context, key, country, port string, av
 		from = slices.DeleteFunc(slices.Clone(from), func(r *torRelay) bool { return r.ip == left.ip })
 	}
 	for len(failed) < len(avoid)+exitTries {
-		exit := s.pickExit(from, port, failed)
+		exit, lacking := s.pickExit(from, port, failed)
 		if exit == nil && left != nil {
-			exit = s.pickExit(list.byCountry[country], port, failed)
+			exit, lacking = s.pickExit(list.byCountry[country], port, failed)
+		}
+		if exit == nil && lacking {
+			// Tor fetches the descriptions after the list, so just after it
+			// has connected a country with few exits may have none yet.
+			again, err := s.awaitDescription(ctx, list, country)
+			if err != nil {
+				return nil, err
+			}
+			if again {
+				continue
+			}
 		}
 		if exit == nil {
 			break
@@ -612,6 +630,30 @@ func (s *exitSession) circuit(ctx context.Context, key, country, port string, av
 		failed[exit.fp] = true
 	}
 	return nil, why
+}
+
+// awaitDescription waits a moment for Tor to fetch the description of an exit
+// in the country, and reports whether to look again. The wait is counted for
+// all connections together, so they don't wait one after the other.
+func (s *exitSession) awaitDescription(ctx context.Context, list *exitList, country string) (bool, error) {
+	s.mu.Lock()
+	since, ok := list.lacking[country]
+	if !ok {
+		since = time.Now()
+		list.lacking[country] = since
+	}
+	s.mu.Unlock()
+	if time.Since(since) > describeWait {
+		return false, nil
+	}
+	select {
+	case <-time.After(500 * time.Millisecond):
+		return true, nil
+	case <-ctx.Done():
+		return false, context.Cause(ctx)
+	case <-s.done:
+		return false, errTorControl
+	}
 }
 
 // connected waits until Tor has connected, as Tor itself does with a page
@@ -708,6 +750,7 @@ var errNoEntry = errors.New("Tor has no circuit to start from yet")
 // entry returns the first two relays for a circuit to exit, from a circuit
 // that Tor built by its own rules.
 func (s *exitSession) entry(ctx context.Context, list *exitList, exit *torRelay) ([]string, error) {
+	built := 0
 	for try := 0; ; try++ {
 		lines, err := s.ctrl.command("GETINFO circuit-status")
 		if err != nil {
@@ -749,15 +792,25 @@ func (s *exitSession) entry(ctx context.Context, list *exitList, exit *torRelay)
 		if len(fresh) > 0 {
 			return fresh[rand.IntN(len(fresh))], nil
 		}
-		if try >= 3 {
+		if built >= 3 || try >= 10 {
 			return nil, errNoEntry
 		}
 		c := &exitCircuit{built: make(chan struct{})}
 		if err := s.extend(c, ""); err != nil {
 			return nil, fmt.Errorf("%w: %v", errNoEntry, err)
 		}
-		if err := s.await(ctx, c); err != nil && ctx.Err() != nil {
-			return nil, err
+		if err := s.await(ctx, c); err == nil {
+			built++
+			continue
+		}
+		// Several can fail at once when a relay goes or the network changes,
+		// so give it a little longer each time.
+		select {
+		case <-time.After(time.Duration(try) * 200 * time.Millisecond):
+		case <-ctx.Done():
+			return nil, context.Cause(ctx)
+		case <-s.done:
+			return nil, errTorControl
 		}
 	}
 }
@@ -831,6 +884,7 @@ type exitList struct {
 	made      time.Time
 	all       map[string]*torRelay
 	byCountry map[string][]*torRelay
+	lacking   map[string]time.Time // since when a country waits for descriptions
 }
 
 // exits returns the exits by country.
@@ -848,7 +902,7 @@ func (s *exitSession) exits() (*exitList, error) {
 	if len(exits) == 0 {
 		return nil, errors.New("Tor doesn't have its list of relays yet")
 	}
-	list := &exitList{made: time.Now(), all: all, byCountry: map[string][]*torRelay{}}
+	list := &exitList{made: time.Now(), all: all, byCountry: map[string][]*torRelay{}, lacking: map[string]time.Time{}}
 	const batch = 300
 	for start := 0; start < len(exits); start += batch {
 		part := exits[start:min(start+batch, len(exits))]
@@ -926,8 +980,9 @@ func parseRelays(text string) (map[string]*torRelay, []*torRelay) {
 	return all, exits
 }
 
-// pickExit picks an exit that lets port through, faster ones more often.
-func (s *exitSession) pickExit(from []*torRelay, port string, avoid map[string]bool) *torRelay {
+// pickExit picks an exit that lets port through, faster ones more often. Without
+// one it says whether Tor still lacks the description of any of them.
+func (s *exitSession) pickExit(from []*torRelay, port string, avoid map[string]bool) (exit *torRelay, lacking bool) {
 	var left []*torRelay
 	total := 0
 	for _, r := range from {
@@ -942,17 +997,20 @@ func (s *exitSession) pickExit(from []*torRelay, port string, avoid map[string]b
 		for ; n >= left[i].bandwidth+1; i++ {
 			n -= left[i].bandwidth + 1
 		}
-		if r := left[i]; s.allows(r.fp, port) {
-			return r
+		d := s.descriptor(left[i].fp)
+		if d.known && policyAllows(d.policy, port) {
+			return left[i], false
 		}
+		lacking = lacking || !d.known
 		total -= left[i].bandwidth + 1
 		left = append(left[:i], left[i+1:]...)
 	}
-	return nil
+	return nil, lacking
 }
 
 // descriptor is what the engine needs from a relay's microdescriptor.
 type descriptor struct {
+	known  bool            // Tor has it
 	family map[string]bool // fingerprints, and family ids such as "ed25519:..."
 	policy string          // e.g. "accept 80,443"
 }
@@ -963,6 +1021,7 @@ func (s *exitSession) descriptor(fp string) descriptor {
 	if err != nil {
 		return d // a bridge has none
 	}
+	d.known = true
 	for _, line := range strings.Split(strings.Join(lines, "\n"), "\n") {
 		key, value, _ := strings.Cut(line, " ")
 		switch key {
@@ -982,10 +1041,6 @@ func (s *exitSession) descriptor(fp string) descriptor {
 		}
 	}
 	return d
-}
-
-func (s *exitSession) allows(fp, port string) bool {
-	return policyAllows(s.descriptor(fp).policy, port)
 }
 
 // policyAllows reads a port summary such as "accept 80,443,6660-6669". An

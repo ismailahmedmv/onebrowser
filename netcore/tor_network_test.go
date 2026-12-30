@@ -1,6 +1,7 @@
 package onecore
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -199,6 +201,17 @@ func TestTorCountries(t *testing.T) {
 		}
 	}()
 
+	// A client that starts before the network knows all exits can take minutes
+	// to hear of the rest.
+	waitForTor(t, 150*time.Second, "the authorities to list all exits", func() bool {
+		for i := range 3 {
+			b, _ := os.ReadFile(filepath.Join(lab.dir, fmt.Sprint("auth", i), "cached-microdesc-consensus"))
+			if strings.Count(string(b), "\ns Exit ") != len(labExits) {
+				return false
+			}
+		}
+		return true
+	})
 	if err := StartTor(lab.torPath, filepath.Join(lab.dir, "client"), lab.geoip, lab.options()); err != nil {
 		t.Fatal(err)
 	}
@@ -415,7 +428,12 @@ func TestTorCountries(t *testing.T) {
 			return torExits.session != nil && torExits.session != s
 		})
 		for _, id := range []string{"tor", "tor-nl", "tor-de"} {
-			if ip, err := visit(id); err != nil || id != "tor" && countries[ip] != id[4:] {
+			ip, err := visit(id)
+			// Tor itself may still use a circuit to the exit that just went.
+			for try := 0; id == "tor" && err != nil && try < 3; try++ {
+				ip, err = visit(id)
+			}
+			if err != nil || id != "tor" && countries[ip] != id[4:] {
 				t.Errorf("%s: %s, %v", id, ip, err)
 			}
 		}
@@ -470,6 +488,72 @@ func waitForTor(t *testing.T, timeout time.Duration, what string, ok func() bool
 		if time.Now().After(end) {
 			t.Fatalf("waited too long for %s: %s", what, TorStatusJSON())
 		}
+	}
+}
+
+// Tor has the list of exits before it has their descriptions, without which it
+// can't use them. A country with few exits waits for those.
+func TestExitWithoutDescription(t *testing.T) {
+	old := describeWait
+	describeWait = 2 * time.Second
+	defer func() { describeWait = old }()
+
+	const fp = "00112233445566778899AABBCCDDEEFF00112233"
+	client, server := net.Pipe()
+	defer server.Close()
+	var missing atomic.Int32 // how many more questions get no answer
+	go func() {
+		r := bufio.NewReader(server)
+		for {
+			line, err := r.ReadString('\n')
+			if err != nil {
+				return
+			}
+			if strings.HasPrefix(line, "GETINFO md/id/") && missing.Add(-1) < 0 {
+				fmt.Fprintf(server, "250+md/id/%s=\r\nonion-key\r\np accept 443\r\n.\r\n250 OK\r\n", fp)
+			} else {
+				fmt.Fprint(server, "552 Unrecognized key\r\n")
+			}
+		}
+	}()
+	s := &exitSession{done: make(chan struct{})}
+	s.ctrl = newTorControl(client, nil, func(string) {}, nil)
+	defer s.ctrl.close()
+	relays := []*torRelay{{fp: fp, ip: "192.0.2.1"}}
+	newList := func() *exitList {
+		return &exitList{byCountry: map[string][]*torRelay{"is": relays}, lacking: map[string]time.Time{}}
+	}
+	look := func(list *exitList, failed map[string]bool) (*torRelay, time.Duration) {
+		start := time.Now()
+		for {
+			r, lacking := s.pickExit(relays, "443", failed)
+			if r != nil || !lacking {
+				return r, time.Since(start)
+			}
+			again, err := s.awaitDescription(context.Background(), list, "is")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !again {
+				return nil, time.Since(start)
+			}
+		}
+	}
+
+	missing.Store(3)
+	if r, _ := look(newList(), nil); r == nil {
+		t.Error("the exit wasn't used once Tor had its description")
+	}
+	missing.Store(1 << 30)
+	list := newList()
+	if r, took := look(list, nil); r != nil || took < describeWait || took > 3*describeWait {
+		t.Errorf("without a description: %v after %v", r, took)
+	}
+	if _, took := look(list, nil); took > describeWait/2 {
+		t.Errorf("the next connection waited %v again", took)
+	}
+	if _, took := look(newList(), map[string]bool{fp: true}); took > describeWait/2 {
+		t.Errorf("waited %v for an exit that was tried already", took)
 	}
 }
 
