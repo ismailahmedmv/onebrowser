@@ -389,16 +389,22 @@ struct ProfileChoices: View {
                 }
             )) {
                 Text("Default (\(profiles.defaultProfile.name))").tag("")
-                ForEach(profiles.profiles) { profile in
+                ForEach(profiles.choices(including: group.profileID)) { profile in
                     Text("\(profile.flag) \(profile.name)").tag(profile.id)
                 }
+            }
+            TorCountryMenu { code in
+                var changed = group
+                changed.profileID = BrowsingProfile.tor(country: code).id
+                store.updateGroup(changed)
             }
         } else {
             Picker("Profile", selection: Binding(get: { tab.profileID }, set: { tab.switchProfile(to: $0) })) {
-                ForEach(profiles.profiles) { profile in
+                ForEach(profiles.choices(including: tab.profileID)) { profile in
                     Text("\(profile.flag) \(profile.name)").tag(profile.id)
                 }
             }
+            TorCountryMenu { store.useTor(country: $0, for: tab) }
         }
     }
 }

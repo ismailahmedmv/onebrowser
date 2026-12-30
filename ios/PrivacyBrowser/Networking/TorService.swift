@@ -25,6 +25,9 @@ final class TorService {
 
     private(set) var state: State = .off
     private(set) var socksPort = 0
+    /// The countries Tor has exits in, as last heard from Tor. Empty until
+    /// Tor has connected for the first time.
+    private(set) var exitCountries: [TorExitCountry] = TorExitCountry.saved()
     /// Why Tor can't start with the chosen settings, shown in Settings.
     var problem: String?
 
@@ -33,11 +36,13 @@ final class TorService {
     @ObservationIgnored private var controller: TorController?
     /// Settings changed before Tor's control port answered, sent once it does.
     @ObservationIgnored private var pendingConfs: [(String, String)]?
+    @ObservationIgnored private var startTask: Task<Void, Never>?
     #else
     @ObservationIgnored private var engineTorStarted = false
     @ObservationIgnored private var statusTask: Task<Void, Never>?
     #endif
     @ObservationIgnored private var transportPorts = "{}"
+    @ObservationIgnored private var countriesAsked = Date.distantPast
     @ObservationIgnored private var appliedOptions: [(String, String)] = []
     @ObservationIgnored var onSocksPortChange: ((Int) -> Void)?
     /// Tor has connected.
@@ -169,6 +174,9 @@ final class TorService {
                     return
                 }
                 self.controller = controller
+                // For the engine's own connection, which gives profiles
+                // with a country their circuits.
+                OnecoreSetTorControl(Self.controlAddress(configuration.controlPortFile), cookie.map { String(format: "%02x", $0) }.joined())
                 self.watch(controller)
                 if let pending = self.pendingConfs {
                     self.pendingConfs = nil
@@ -188,22 +196,47 @@ final class TorService {
         })
         // Tor only sends these events once it's asked to.
         controller.listen(forEvents: ["STATUS_CLIENT"], completion: nil)
+        followStart(controller)
+    }
+
+    /// Asks where Tor is until it has connected. On a slow device an event or
+    /// an answer can be missed, and Tor would then seem to stay at 0%.
+    private func followStart(_ controller: TorController) {
+        startTask?.cancel()
         readStatus(controller)
+        startTask = Task { [weak self] in
+            while true {
+                try? await Task.sleep(for: .seconds(3))
+                guard let self, !Task.isCancelled else { return }
+                switch self.state {
+                case .off, .failed: return
+                case .ready where self.socksPort != 0: return
+                default: self.readStatus(controller, again: true)
+                }
+            }
+        }
     }
 
     private func bootstrapped(_ progress: Int, _ summary: String) {
         if case .off = state { return }
         state = progress >= 100 ? .ready : .starting(progress: progress, summary: summary)
-        if progress >= 100 { onReady?() }
+        if progress >= 100 {
+            onReady?()
+            loadExitCountries()
+        }
     }
 
     /// Asks how far Tor has got (events only report what's new) and which
     /// port it listens on. The port changes when Tor is turned off and on.
-    private func readStatus(_ controller: TorController) {
+    private func readStatus(_ controller: TorController, again: Bool = false) {
         ask(controller, "status/bootstrap-phase") { [weak self] value in
             let progress = Self.bootstrapProgress(value)
             Task { @MainActor in
-                if let progress { self?.bootstrapped(progress, "") }
+                guard let self, let progress else { return }
+                // Asking again is only for what was missed.
+                if again, case .starting(let known, _) = self.state, known >= progress { return }
+                if again, self.state == .ready { return }
+                self.bootstrapped(progress, "")
             }
         }
         ask(controller, "net/listeners/socks") { [weak self] value in
@@ -212,6 +245,7 @@ final class TorService {
             let port = Int(first.trimmingCharacters(in: CharacterSet(charactersIn: "\"")).split(separator: ":").last ?? "") ?? 0
             Task { @MainActor in
                 guard let self else { return }
+                if again, port == self.socksPort { return }
                 self.socksPort = port
                 self.onSocksPortChange?(port)
             }
@@ -241,7 +275,7 @@ final class TorService {
                 guard let self else { return }
                 if success {
                     self.onRouteChange?()
-                    self.readStatus(controller)
+                    self.followStart(controller)
                 } else {
                     self.state = .failed(message ?? "Tor didn't accept the settings.")
                 }
@@ -262,6 +296,33 @@ final class TorService {
         let start = key + "="
         return lines.lazy.map { String(decoding: $0, as: UTF8.self) }.first { $0.hasPrefix(start) }
             .map { String($0.dropFirst(start.count)) }
+    }
+
+    /// The address in Tor's control port file, `PORT=127.0.0.1:49151`.
+    nonisolated static func controlAddress(_ file: URL?) -> String {
+        guard let file, let text = try? String(contentsOf: file, encoding: .utf8) else { return "" }
+        let line = text.split(whereSeparator: \.isNewline).first { $0.hasPrefix("PORT=") }
+        return line.map { String($0.dropFirst(5)) } ?? ""
+    }
+
+    /// Asks Tor where it has exits, once in a while.
+    private func loadExitCountries() {
+        guard Date.now.timeIntervalSince(countriesAsked) > 3600 else { return }
+        countriesAsked = .now
+        Task { [weak self] in
+            let json: String? = await Task.detached {
+                var error: NSError?
+                let json = OnecoreTorExitCountriesJSON(&error)
+                return error == nil ? json : nil
+            }.value
+            guard let self else { return }
+            guard let json, let list = TorExitCountry.parse(json), !list.isEmpty else {
+                self.countriesAsked = .distantPast
+                return
+            }
+            self.exitCountries = list
+            TorExitCountry.save(json)
+        }
     }
 
     /// The percentage in `NOTICE BOOTSTRAP PROGRESS=85 TAG=... SUMMARY="..."`.
@@ -366,7 +427,10 @@ final class TorService {
                 if status.progress >= 100 {
                     let isNew = self.state != .ready
                     self.state = .ready
-                    if isNew { self.onReady?() }
+                    if isNew {
+                        self.onReady?()
+                        self.loadExitCountries()
+                    }
                 } else {
                     self.state = .starting(progress: status.progress, summary: status.summary)
                 }
@@ -382,6 +446,34 @@ final class TorService {
         var error: String
     }
     #endif
+}
+
+/// A country Tor can leave from, and how many exits it has there.
+struct TorExitCountry: Codable, Hashable, Identifiable {
+    var code: String
+    var exits: Int
+    var id: String { code }
+
+    /// How the list describes it.
+    var detail: String {
+        switch exits {
+        case 50...: "Many exits"
+        case 10...: "Some exits"
+        default: "Few, may be slow"
+        }
+    }
+
+    private static let key = "torExitCountries"
+
+    static func parse(_ json: String) -> [TorExitCountry]? {
+        try? JSONDecoder().decode([TorExitCountry].self, from: Data(json.utf8))
+    }
+
+    static func saved() -> [TorExitCountry] {
+        UserDefaults.standard.string(forKey: key).flatMap(parse) ?? []
+    }
+
+    static func save(_ json: String) { UserDefaults.standard.set(json, forKey: key) }
 }
 
 /// Bridges the user chose, from the bundled list or their own lines.

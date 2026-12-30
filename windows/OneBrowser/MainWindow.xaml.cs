@@ -249,7 +249,7 @@ public sealed partial class MainWindow : Window
         ShieldIcon.Glyph = shieldsUp ? "" : "";
         ShieldCount.Text = tab?.BlockedOnPage.ToString() ?? "0";
         var profile = tab == null ? _services.Network.Store.DefaultProfile : tab.Route;
-        CountryText.Text = profile.Kind == ProfileKind.Tor ? "🧅" : profile.Flag;
+        CountryText.Text = profile.Id == CountryProfile.TorId ? "🧅" : profile.Flag;
         ToolTipService.SetToolTip(CountryButton, "Going out through " + profile.Name);
         Title = tab == null ? "One Browser" : locked ? "Private tab - One Browser" : $"{tab.Title} - One Browser";
         UpdateFeatureButtons(tab);
@@ -313,7 +313,7 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>Picks the country profile for this tab. The page reopens in that country's browser.</summary>
-    private void OnCountryClick(object sender, RoutedEventArgs e)
+    private async void OnCountryClick(object sender, RoutedEventArgs e)
     {
         var tab = CurrentTab;
         var store = _services.Network.Store;
@@ -328,12 +328,26 @@ public sealed partial class MainWindow : Window
             var follow = new RadioMenuFlyoutItem { Text = $"Default ({store.DefaultProfile.Flag} {store.DefaultProfile.Name})", IsChecked = tab.CountryId == null, GroupName = "c" };
             follow.Click += (_, _) => _ = ReopenAsync(tab, null, tab.GroupId);
             flyout.Items.Add(follow);
-            foreach (var p in store.Profiles)
+            foreach (var p in store.Choices(tab.CountryId))
             {
-                var item = new RadioMenuFlyoutItem { Text = $"{(p.Kind == ProfileKind.Tor ? "🧅" : p.Flag)} {p.Name}", IsChecked = tab.CountryId == p.Id, GroupName = "c" };
+                var item = new RadioMenuFlyoutItem { Text = $"{(p.Id == CountryProfile.TorId ? "🧅" : p.Flag)} {p.Name}", IsChecked = tab.CountryId == p.Id, GroupName = "c" };
                 item.Click += (_, _) => _ = ReopenAsync(tab, p.Id, tab.GroupId);
                 flyout.Items.Add(item);
             }
+            var countries = new MenuFlyoutSubItem { Text = "Tor country" };
+            foreach (var c in await _services.Network.Tor.CountriesAsync())
+            {
+                var item = new MenuFlyoutItem { Text = c.Label };
+                item.Click += async (_, _) =>
+                {
+                    var id = CountryProfile.Tor(c.Code).Id;
+                    store.TurnTorOnFor(id);
+                    await _services.Network.ApplyAsync();
+                    await ReopenAsync(tab, id, tab.GroupId);
+                };
+                countries.Items.Add(item);
+            }
+            flyout.Items.Add(countries);
         }
         flyout.Items.Add(new MenuFlyoutSeparator());
         var manage = new MenuFlyoutItem { Text = "Country profiles, Tor and DNS…" };

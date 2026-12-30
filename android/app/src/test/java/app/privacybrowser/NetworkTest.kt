@@ -14,6 +14,7 @@ import app.privacybrowser.network.GroupColour
 import app.privacybrowser.network.NoBridges
 import app.privacybrowser.network.TabGroup
 import app.privacybrowser.network.TorAssets
+import app.privacybrowser.network.TorCountry
 import app.privacybrowser.network.TorManager
 import app.privacybrowser.network.ProfileKind
 import app.privacybrowser.network.Sealer
@@ -225,6 +226,47 @@ class CountryProfilesTest {
         assertEquals(0, o.getInt("torSocksPort"))
         assertFalse(o.has("appProfile"))
         assertEquals("system", o.getJSONObject("dns").getString("mode"))
+    }
+
+    @Test fun torCountriesWorkPerGroupAndNeverFallBack() {
+        val germany = CountryProfile.tor("DE")
+        assertEquals("tor-de", germany.id)
+        assertEquals(germany, CountryProfile.torCountry("tor-de"))
+        listOf("tor", "tor-", "tor-d", "tor-deu", "tor-D1", "direct", null).forEach { assertNull(CountryProfile.torCountry(it)) }
+
+        val shops = TabGroup(name = "Shops", profileId = "tor-de")
+        val news = TabGroup(name = "News", profileId = "tor-nl")
+        store.addGroup(shops)
+        store.addGroup(news)
+        // With Tor off too: a group mustn't fall back to the default.
+        assertFalse(store.torEnabled)
+        assertEquals("tor-de", store.profileFor(shops).id)
+        val o = JSONObject(store.engineConfig("tok", 9150, presets, "direct"))
+        assertEquals("tor-de", o.getJSONObject("aliases").getString(shops.engineUser))
+        assertEquals("tor-nl", o.getJSONObject("aliases").getString(news.engineUser))
+        assertEquals(0, o.getInt("torSocksPort"))
+
+        assertEquals(listOf("direct", "tor-de"), store.choices("tor-de").map { it.id })
+        store.turnTorOnFor("direct")
+        assertFalse(store.torEnabled)
+        store.turnTorOnFor("tor-de")
+        assertTrue(store.torEnabled)
+
+        // The country for all of Tor.
+        for ((setting, country) in listOf("" to "", "se" to "SE", "1" to "")) {
+            store.torExitCountry = setting
+            val all = JSONObject(store.engineConfig("tok", 9150, presets, "direct")).getJSONArray("profiles")
+            val tor = (0 until all.length()).map(all::getJSONObject).first { it.getString("id") == "tor" }
+            assertEquals(country, tor.optString("country"))
+        }
+    }
+
+    @Test fun torCountryListComesFromTheEngine() {
+        val known = TorCountry.list("""[{"code":"de","exits":600},{"code":"at","exits":20},{"code":"fi","exits":3}]""")
+        assertEquals(listOf("AT", "DE", "FI"), known.map { it.code }.sorted())
+        assertEquals("Many exits", known.first { it.code == "DE" }.detail)
+        assertEquals("Few, may be slow", known.first { it.code == "FI" }.detail)
+        assertTrue(TorCountry.list("").size > 150)
     }
 
     @Test fun nextDnsNeedsAValidId() {

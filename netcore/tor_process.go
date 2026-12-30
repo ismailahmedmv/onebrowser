@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -278,6 +279,7 @@ func (t *torProcess) start(torPath, dataDir, geoipDir, optionsText string) error
 	}
 	t.ctrl, t.socksPort = ctrl, port
 	t.mu.Unlock()
+	SetTorControl(ctrl.address, ctrl.cookie)
 
 	go func() {
 		<-exited
@@ -286,6 +288,7 @@ func (t *torProcess) start(torPath, dataDir, geoipDir, optionsText string) error
 		if t.cmd == cmd {
 			if t.ctrl != nil {
 				t.lastErr = "Tor stopped unexpectedly."
+				SetTorControl("", "")
 			}
 			t.ctrl, t.cmd, t.socksPort = nil, nil, 0
 		}
@@ -299,6 +302,7 @@ func (t *torProcess) stop() {
 	t.ctrl, t.cmd, t.socksPort, t.progress, t.summary = nil, nil, 0, 0, ""
 	t.mu.Unlock()
 	if ctrl != nil {
+		SetTorControl("", "")
 		ctrl.command("SIGNAL SHUTDOWN")
 		ctrl.close()
 	}
@@ -366,6 +370,11 @@ type torControl struct {
 	replies     chan []string
 	readErr     chan error
 	onBootstrap func(progress int, summary string)
+	onEvent     func(line string) // every event, without its code
+	onEnd       func()            // the connection ended
+	then        atomic.Pointer[func(string)]
+	// How it was reached, for a connection beside this one.
+	address, cookie string
 }
 
 func connectTorControl(portFile, cookieFile string, exited <-chan struct{}, onBootstrap func(int, string)) (*torControl, error) {
@@ -398,7 +407,8 @@ func connectTorControl(portFile, cookieFile string, exited <-chan struct{}, onBo
 	if err != nil {
 		return nil, fmt.Errorf("couldn't reach Tor: %w", err)
 	}
-	c := newTorControl(conn, onBootstrap)
+	c := newTorControl(conn, onBootstrap, nil, nil)
+	c.address, c.cookie = addr, hex.EncodeToString(cookie)
 	if _, err := c.command("AUTHENTICATE " + hex.EncodeToString(cookie)); err != nil {
 		c.close()
 		return nil, fmt.Errorf("couldn't sign in to Tor: %w", err)
@@ -406,8 +416,8 @@ func connectTorControl(portFile, cookieFile string, exited <-chan struct{}, onBo
 	return c, nil
 }
 
-func newTorControl(conn net.Conn, onBootstrap func(int, string)) *torControl {
-	c := &torControl{conn: conn, replies: make(chan []string), readErr: make(chan error, 1), onBootstrap: onBootstrap}
+func newTorControl(conn net.Conn, onBootstrap func(int, string), onEvent func(string), onEnd func()) *torControl {
+	c := &torControl{conn: conn, replies: make(chan []string), readErr: make(chan error, 1), onBootstrap: onBootstrap, onEvent: onEvent, onEnd: onEnd}
 	go c.read()
 	return c
 }
@@ -416,7 +426,10 @@ func (c *torControl) close() { c.conn.Close() }
 
 // read splits what Tor sends into replies to commands and async events.
 func (c *torControl) read() {
-	r := bufio.NewReader(c.conn)
+	if c.onEnd != nil {
+		defer c.onEnd()
+	}
+	r := bufio.NewReaderSize(c.conn, 64<<10)
 	var reply []string
 	for {
 		line, err := r.ReadString('\n')
@@ -430,7 +443,10 @@ func (c *torControl) read() {
 			continue
 		}
 		if line[3] == '+' {
-			// A data block, ending with a line holding only ".".
+			// A data block, ending with a line holding only ".". The list
+			// of relays has tens of thousands of lines.
+			var block strings.Builder
+			block.WriteString(line)
 			for {
 				more, err := r.ReadString('\n')
 				if err != nil {
@@ -442,8 +458,10 @@ func (c *torControl) read() {
 				if more == "." {
 					break
 				}
-				line += "\n" + more
+				block.WriteString("\n")
+				block.WriteString(more)
 			}
+			line = block.String()
 		}
 		if strings.HasPrefix(line, "650") {
 			if line[3] == ' ' && c.onBootstrap != nil {
@@ -451,10 +469,16 @@ func (c *torControl) read() {
 					c.onBootstrap(p, s)
 				}
 			}
+			if c.onEvent != nil {
+				c.onEvent(line[4:])
+			}
 			continue
 		}
 		reply = append(reply, line)
 		if line[3] == ' ' {
+			if then := c.then.Swap(nil); then != nil && strings.HasPrefix(line, "250") {
+				(*then)(line[4:])
+			}
 			c.replies <- reply
 			reply = nil
 		}
@@ -462,9 +486,16 @@ func (c *torControl) read() {
 }
 
 // command sends one command and returns its reply lines without the codes.
-func (c *torControl) command(cmd string) ([]string, error) {
+func (c *torControl) command(cmd string) ([]string, error) { return c.commandThen(cmd, nil) }
+
+// commandThen also gives the last line of a good answer to then, before
+// anything Tor sends after it is read.
+func (c *torControl) commandThen(cmd string, then func(last string)) ([]string, error) {
 	c.cmdMu.Lock()
 	defer c.cmdMu.Unlock()
+	if then != nil {
+		c.then.Store(&then)
+	}
 	c.conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
 	if _, err := c.conn.Write([]byte(cmd + "\r\n")); err != nil {
 		return nil, err

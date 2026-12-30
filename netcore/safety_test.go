@@ -925,6 +925,26 @@ func TestStartRevivesDeadPort(t *testing.T) {
 	})
 }
 
+func TestTurningTorOffClosesItsConnections(t *testing.T) {
+	tg := newTarget(t)
+	cfg := baseConfig()
+	cfg.TorSocksPort = newFakeSocks(t).port()
+	cfg.Profiles = append(cfg.Profiles, Profile{ID: "tor", Kind: KindTor})
+	x, port := startEngine(t, cfg, nil)
+	addr := tg.Listener.Addr().String()
+	direct, through := openTunnel(t, port, "direct", addr), openTunnel(t, port, "tor", addr)
+	cfg.TorSocksPort = 0
+	apply(t, x, cfg)
+	through.SetReadDeadline(time.Now().Add(3 * time.Second))
+	if _, err := through.Read(make([]byte, 1)); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Errorf("a connection over Tor stayed open: %v", err)
+	}
+	direct.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+	if _, err := direct.Read(make([]byte, 1)); !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Errorf("another profile's connection was closed: %v", err)
+	}
+}
+
 func TestClosingOneProfilesConnections(t *testing.T) {
 	tg := newTarget(t)
 	cfg := baseConfig()

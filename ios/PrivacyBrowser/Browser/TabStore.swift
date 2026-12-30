@@ -164,6 +164,7 @@ final class TabStore {
         let group = TabGroup(name: trimmed.isEmpty ? "Group \(network.profiles.groups.count + 1)" : trimmed,
                              colour: colour, profileID: profileID)
         network.profiles.groups.append(group)
+        turnTorOn(for: profileID)
         network.apply()
         newTab(groupID: group.id)
         return group
@@ -171,16 +172,32 @@ final class TabStore {
 
     func updateGroup(_ group: TabGroup) {
         guard let index = network.profiles.groups.firstIndex(where: { $0.id == group.id }) else { return }
+        // Not for a new name: Tor may be off on purpose.
+        if network.profiles.groups[index].profileID != group.profileID { turnTorOn(for: group.profileID) }
         network.profiles.groups[index] = group
         applyNetworkChange()
+    }
+
+    /// Choosing a Tor country is asking for Tor.
+    func turnTorOn(for profileID: String?) {
+        if BrowsingProfile.torCountry(id: profileID) != nil { network.profiles.torEnabled = true }
+    }
+
+    /// Puts a tab outside a group on a Tor country.
+    func useTor(country code: String, for tab: BrowserTab) {
+        let id = BrowsingProfile.tor(country: code).id
+        turnTorOn(for: id)
+        network.apply()
+        tab.switchProfile(to: id)
     }
 
     /// Closes a group's tabs and deletes its cookies and logins.
     func deleteGroup(_ group: TabGroup) async {
         for store in Self.all { for tab in store.tabs(in: group) { store.close(tab) } }
+        let torRules = network.profiles.rules.map(\.profileId).filter { BrowsingProfile.torCountry(id: $0) != nil }
         network.profiles.groups.removeAll { $0.id == group.id }
         network.apply()
-        await network.engine.removeData(for: group, profileIDs: network.profiles.profiles.map(\.id))
+        await network.engine.removeData(for: group, profileIDs: network.profiles.profiles.map(\.id) + torRules)
     }
 
     /// Moves a tab into a group, or out of one (nil). The page opens again

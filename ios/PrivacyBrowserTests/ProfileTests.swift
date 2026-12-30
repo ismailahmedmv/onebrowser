@@ -1,3 +1,4 @@
+import Onecore
 import XCTest
 @testable import PrivacyBrowser
 
@@ -145,6 +146,44 @@ final class ProfileStoreTests: XCTestCase {
         data = store.engineConfig(token: "t0123456789abcdefgh", torSocksPort: 9050, presets: presets)
         json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertEqual(json["torSocksPort"] as? Int, 9050)
+    }
+
+    func testTorCountries() throws {
+        let store = ProfileStore(defaults: freshDefaults(), keychain: keychain)
+        let germany = BrowsingProfile.tor(country: "DE")
+        XCTAssertEqual(germany.id, "tor-de")
+        XCTAssertEqual(germany.kind, .tor)
+        XCTAssertEqual(BrowsingProfile.torCountry(id: "tor-de"), germany)
+        for id in ["tor", "tor-", "tor-d", "tor-deu", "tor-D1", "direct"] { XCTAssertNil(BrowsingProfile.torCountry(id: id), id) }
+
+        let shops = TabGroup(name: "Shops", profileID: "tor-de"), news = TabGroup(name: "News", profileID: "tor-nl")
+        store.groups = [shops, news]
+        // With Tor off too: a group mustn't fall back to the default.
+        XCTAssertFalse(store.torEnabled)
+        XCTAssertEqual(store.profile(for: shops).id, "tor-de")
+        let data = store.engineConfig(token: "t0123456789abcdefgh", torSocksPort: 9050, presets: presets)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(json["aliases"] as? [String: String], [shops.engineUser: "tor-de", news.engineUser: "tor-nl"])
+        XCTAssertEqual(json["torSocksPort"] as? Int, 0)
+        XCTAssertEqual(OnecoreValidateConfig(String(decoding: data, as: UTF8.self)), "")
+
+        store.torEnabled = true
+        store.torExitCountry = "SE"
+        let all = try XCTUnwrap(JSONSerialization.jsonObject(with: store.engineConfig(token: "t0123456789abcdefgh", torSocksPort: 9050, presets: presets)) as? [String: Any])
+        let tor = (all["profiles"] as? [[String: Any]])?.first { $0["id"] as? String == "tor" }
+        XCTAssertEqual(tor?["country"] as? String, "SE")
+        store.torEnabled = false
+
+        XCTAssertEqual(store.choices(including: "tor-de").map(\.id), ["direct", "tor-de"])
+        XCTAssertEqual(store.choices(including: "").map(\.id), ["direct"])
+    }
+
+    func testTorControlAddress() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        try "PORT=127.0.0.1:49151\n".write(to: file, atomically: true, encoding: .utf8)
+        XCTAssertEqual(TorService.controlAddress(file), "127.0.0.1:49151")
+        XCTAssertEqual(TorService.controlAddress(nil), "")
     }
 
     func testDesktopSites() {
