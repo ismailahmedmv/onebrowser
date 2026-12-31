@@ -1,0 +1,23 @@
+name: Tor exit countries
+
+# Checks where Tor's exits really are, and keeps the result as a file to commit:
+# netcore/exit_countries.txt. Worth doing before each release, by hand (Actions
+# tab > Run workflow). See tools/tor_exit_countries.py.
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  exits:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: tools/fetch_tor_assets.sh --geoip
+      - run: python3 tools/tor_exit_countries.py android/app/src/main/assets/tor/geoip netcore/exit_countries.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: exit_countries
+          path: netcore/exit_countries.txt
+          retention-days: 14

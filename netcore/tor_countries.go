@@ -2,6 +2,7 @@ package onecore
 
 import (
 	"context"
+	_ "embed"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -29,6 +30,9 @@ import (
 // Tor made, so the entry guards (or bridges) stay the ones Tor protects the
 // person with. Only the exit is chosen here, by bandwidth as Tor does, among
 // the exits Tor's own country file puts in the country.
+//
+// That file is wrong for some exits, so exit_countries.txt says which not to
+// use for their country, and which only when it has nothing better.
 //
 // It fails closed. A stream is only ever placed on a circuit that ends in its
 // country, a connection is given to the web view only after Tor has said that
@@ -96,7 +100,12 @@ func TorExitCountriesJSON() (string, error) {
 	}
 	list := []country{}
 	for code, relays := range exits.byCountry {
-		list = append(list, country{code, len(relays)})
+		list = append(list, country{code, len(relays) + len(exits.unsure[code])})
+	}
+	for code, relays := range exits.unsure {
+		if len(exits.byCountry[code]) == 0 {
+			list = append(list, country{code, len(relays)})
+		}
 	}
 	sort.Slice(list, func(i, j int) bool {
 		if list[i].Exits != list[j].Exits {
@@ -608,6 +617,9 @@ func (s *exitSession) circuit(ctx context.Context, key, country, port string, av
 			}
 		}
 		if exit == nil {
+			exit, _ = s.pickExit(list.unsure[country], port, failed)
+		}
+		if exit == nil {
 			break
 		}
 		c, err := s.build(ctx, list, exit, country)
@@ -884,7 +896,25 @@ type exitList struct {
 	made      time.Time
 	all       map[string]*torRelay
 	byCountry map[string][]*torRelay
+	unsure    map[string][]*torRelay // perhaps in this country, for when it has no others
 	lacking   map[string]time.Time // since when a country waits for descriptions
+}
+
+//go:embed exit_countries.txt
+var exitCountriesText string
+
+// exitDoubts has "wrong" or "unsure" for an address and the country that Tor's
+// file gives it: "192.0.2.1 hk".
+var exitDoubts = parseExitDoubts(exitCountriesText)
+
+func parseExitDoubts(text string) map[string]string {
+	doubts := map[string]string{}
+	for line := range strings.Lines(text) {
+		if f := strings.Fields(line); len(f) == 3 && f[0] != "#" {
+			doubts[f[0]+" "+f[1]] = f[2]
+		}
+	}
+	return doubts
 }
 
 // exits returns the exits by country.
@@ -902,7 +932,7 @@ func (s *exitSession) exits() (*exitList, error) {
 	if len(exits) == 0 {
 		return nil, errors.New("Tor doesn't have its list of relays yet")
 	}
-	list := &exitList{made: time.Now(), all: all, byCountry: map[string][]*torRelay{}, lacking: map[string]time.Time{}}
+	list := &exitList{made: time.Now(), all: all, byCountry: map[string][]*torRelay{}, unsure: map[string][]*torRelay{}, lacking: map[string]time.Time{}}
 	const batch = 300
 	for start := 0; start < len(exits); start += batch {
 		part := exits[start:min(start+batch, len(exits))]
@@ -922,7 +952,12 @@ func (s *exitSession) exits() (*exitList, error) {
 			ip, code, ok := strings.Cut(strings.TrimPrefix(l, "ip-to-country/"), "=")
 			if ok && isCountryCode(code) { // "??" is unknown
 				code = strings.ToLower(code)
-				list.byCountry[code] = append(list.byCountry[code], byIP[ip]...)
+				switch exitDoubts[ip+" "+code] {
+				case "":
+					list.byCountry[code] = append(list.byCountry[code], byIP[ip]...)
+				case "unsure":
+					list.unsure[code] = append(list.unsure[code], byIP[ip]...)
+				}
 			}
 		}
 	}
