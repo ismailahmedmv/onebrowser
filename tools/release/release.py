@@ -324,7 +324,8 @@ class Release:
                 if after["status"] != "completed" or after["run_attempt"] == before.get("old_attempt"):
                     continue
                 runs[name] = after
-                if after["conclusion"] == "cancelled" and again[name] < RERUNS_WITHOUT_A_MAC and \
+                # With other workflows inside it, a run says "failure" when only their jobs were cancelled.
+                if after["conclusion"] in ("cancelled", "failure") and again[name] < RERUNS_WITHOUT_A_MAC and \
                         no_mac_was_free(self.github.jobs(after["id"])):
                     again[name] += 1
                     self.github.continue_run(after["id"])
