@@ -82,7 +82,7 @@ final class TunnelUITests: XCTestCase {
             if !around.contains(line) { around.append(line) }
         }
         check(around.isEmpty, "\(what): nothing goes around the profile" + around.joined())
-        let udp = seen.filter { $0.kind == "udp" }.compactMap(\.host)
+        let udp = seen.filter { $0.kind == "udp" }.map { "\($0.host ?? "") \($0.note ?? "")" }
         check(udp.isEmpty, "\(what): no WebRTC or QUIC packets \(udp)")
     }
 

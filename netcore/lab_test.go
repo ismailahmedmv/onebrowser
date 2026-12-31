@@ -3,11 +3,16 @@ package onecore
 import (
 	"bufio"
 	"bytes"
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/hkdf"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -26,12 +31,14 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/apernet/quic-go"
 	"github.com/xtls/xray-core/core"
 	"github.com/xtls/xray-core/infra/conf/serial"
 	"golang.org/x/crypto/ssh"
@@ -405,11 +412,126 @@ func (b *lab) serveDNS(pc net.PacketConn, upstream string) {
 // (WebRTC's way of finding an address) and QUIC.
 func (b *lab) watchUDP(pc net.PacketConn, what string) {
 	buf := make([]byte, 4096)
+	hellos := map[string][]byte{}
 	for {
-		if _, _, err := pc.ReadFrom(buf); err != nil {
+		n, _, err := pc.ReadFrom(buf)
+		if err != nil {
 			return
 		}
-		b.note(labEvent{Kind: "udp", Exit: "direct", Host: what})
+		b.note(labEvent{Kind: "udp", Exit: "direct", Host: what, Note: quicName(hellos, buf[:n])})
+	}
+}
+
+var labName = regexp.MustCompile(`[a-z0-9.-]+\.lab\.test`)
+
+// quicName is the site a QUIC connection's first packets are for, "" if they
+// don't say (yet). hellos keeps what came before. Their keys come from the packet itself (RFC 9001, 5.2).
+func quicName(hellos map[string][]byte, packet []byte) string {
+	b := packet
+	if len(b) < 7 || b[0]&0xf0 != 0xc0 || binary.BigEndian.Uint32(b[1:]) != 1 {
+		return ""
+	}
+	at := 5
+	field := func(n int) []byte { // nil if it's cut off
+		if n < 0 || at+n > len(b) {
+			at = len(b) + 1
+			return nil
+		}
+		at += n
+		return b[at-n : at]
+	}
+	number := func() int {
+		first := field(1)
+		if first == nil {
+			return -1
+		}
+		v := int(first[0] & 0x3f)
+		for _, x := range field(1<<(first[0]>>6) - 1) {
+			v = v<<8 | int(x)
+		}
+		return v
+	}
+	short := func() []byte {
+		if n := field(1); n != nil {
+			return field(int(n[0]))
+		}
+		return nil
+	}
+	id := short()
+	short()         // the sender's id
+	field(number()) // a token
+	length := number()
+	if at+20 > len(b) || length < 20 || at+length > len(b) {
+		return ""
+	}
+	secret, _ := hkdf.Extract(sha256.New, id, []byte("\x38\x76\x2c\xf7\xf5\x59\x34\xb3\x4d\x17\x9a\xe6\xa4\xc8\x0c\xad\xcc\xbb\x7f\x0a"))
+	derive := func(from []byte, label string, n int) []byte {
+		label = "tls13 " + label
+		key, _ := hkdf.Expand(sha256.New, from, string([]byte{0, byte(n), byte(len(label))})+label+"\x00", n)
+		return key
+	}
+	secret = derive(secret, "client in", 32)
+	hide, _ := aes.NewCipher(derive(secret, "quic hp", 16))
+	mask := make([]byte, 16)
+	hide.Encrypt(mask, b[at+4:at+20])
+	head := bytes.Clone(b[:at+4])
+	head[0] ^= mask[0] & 0x0f
+	size := int(head[0]&3) + 1
+	nonce := derive(secret, "quic iv", 12)
+	for i := range size {
+		head[at+i] ^= mask[1+i]
+		nonce[12-size+i] ^= head[at+i]
+	}
+	block, _ := aes.NewCipher(derive(secret, "quic key", 16))
+	open, _ := cipher.NewGCM(block)
+	text, err := open.Open(nil, nonce, b[at+size:at+length], head[:at+size])
+	if err != nil {
+		return ""
+	}
+	// The name can be split over several frames, and even packets.
+	hello := hellos[string(id)]
+	b, at = text, 0
+	for at < len(b) {
+		if kind := number(); kind != 6 {
+			if kind > 1 {
+				break
+			}
+			continue // padding or a ping
+		}
+		from := number()
+		part := field(number())
+		if from < 0 || from > 1<<16 || part == nil {
+			break
+		}
+		if more := from + len(part) - len(hello); more > 0 {
+			hello = append(hello, make([]byte, more)...)
+		}
+		copy(hello[from:], part)
+	}
+	hellos[string(id)] = hello
+	return string(labName.Find(hello))
+}
+
+func TestQUICName(t *testing.T) {
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pc.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	go quic.DialAddr(ctx, pc.LocalAddr().String(), &tls.Config{ServerName: "probe-1.lab.test", NextProtos: []string{"h3"}}, nil)
+	pc.SetReadDeadline(time.Now().Add(5 * time.Second))
+	buf := make([]byte, 4096)
+	hellos := map[string][]byte{}
+	for {
+		n, _, err := pc.ReadFrom(buf)
+		if err != nil {
+			t.Fatal("no packet named the site")
+		}
+		if quicName(hellos, buf[:n]) == "probe-1.lab.test" {
+			return
+		}
 	}
 }
 
