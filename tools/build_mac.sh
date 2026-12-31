@@ -32,7 +32,7 @@ ONLY=()
 for test in ${ONLY_TESTS:-PrivacyBrowserTests}; do ONLY+=("-only-testing:$test"); done
 
 RESULT=0
-xcodebuild test -project ios/PrivacyBrowser.xcodeproj -scheme PrivacyBrowser \
+xcodebuild test -test-iterations 10 -project ios/PrivacyBrowser.xcodeproj -scheme PrivacyBrowser \
   -destination "$DEST" -derivedDataPath "$DERIVED" "${ONLY[@]}" \
   -resultBundlePath "$DERIVED/tests.xcresult" ${SIGN[@]+"${SIGN[@]}"} -quiet || RESULT=$?
 [[ ! -d $DERIVED/tests.xcresult ]] || tools/test_failures.sh "$DERIVED/tests.xcresult" || true
