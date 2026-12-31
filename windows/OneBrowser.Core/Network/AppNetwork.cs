@@ -252,15 +252,15 @@ public sealed class AppNetwork
 
     /// <summary>
     /// The sign-in name for a tab: its group's, else its own country
-    /// profile's if that still exists, else "app" (the default profile).
+    /// profile's, else "app" (the default profile). A country that was deleted
+    /// keeps its name, which the engine refuses.
     /// </summary>
     public string UserFor(string? countryId, string? groupId, string? ruleId = null)
     {
         var group = Store.Group(groupId);
         if (ruleId != null) return group?.RuleUser(ruleId) ?? ruleId;
         if (group != null) return group.EngineUser;
-        if (countryId != null && Store.Profile(countryId) != null) return countryId;
-        return EngineUsers.App;
+        return countryId ?? EngineUsers.App;
     }
 
     /// <summary>The profile a tab goes out through, for its label.</summary>

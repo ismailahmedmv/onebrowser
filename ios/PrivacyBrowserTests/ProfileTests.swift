@@ -88,9 +88,44 @@ final class ProfileStoreTests: XCTestCase {
 
     func testTorProfileOnlyWhenTorIsOn() {
         let store = ProfileStore(defaults: freshDefaults(), keychain: keychain)
-        XCTAssertNil(store.profile(id: "tor"))
+        XCTAssertEqual(store.profiles.map(\.id), ["direct"])
         store.torEnabled = true
         XCTAssertEqual(store.profiles.map(\.id), ["direct", "tor"])
+    }
+
+    /// What was put on Tor must never go out through the default instead.
+    func testTurningTorOffKeepsEverythingOnTor() throws {
+        let defaults = freshDefaults()
+        let store = ProfileStore(defaults: defaults, keychain: keychain)
+        store.torEnabled = true
+        store.defaultProfileID = "tor"
+        let group = TabGroup(name: "Onion", profileID: "tor")
+        store.groups = [group]
+        store.setRule(site: "bank.example", profileID: "tor")
+        store.torEnabled = false
+
+        let again = ProfileStore(defaults: defaults, keychain: keychain)
+        XCTAssertEqual(again.defaultProfile.id, "tor", "the default mustn't drop to Direct")
+        XCTAssertEqual(again.profile(for: group).id, "tor")
+        XCTAssertEqual(again.ruleProfile(for: "www.bank.example")?.id, "tor")
+        XCTAssertTrue(again.rulesUseProxy)
+        XCTAssertEqual(again.choices(including: "tor").map(\.id), ["direct", "tor"], "it's what is chosen")
+        let data = again.engineConfig(token: "t0123456789abcdefgh", torSocksPort: 9050, presets: presets)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(json["torSocksPort"] as? Int, 0, "so the engine refuses it")
+        XCTAssertEqual(json["appProfile"] as? String, "tor")
+        XCTAssertEqual(json["aliases"] as? [String: String], [group.engineUser: "tor"])
+        XCTAssertEqual((json["rules"] as? [[String: String]])?.first?["profileId"], "tor")
+        XCTAssertEqual(OnecoreValidateConfig(String(decoding: data, as: UTF8.self)), "")
+    }
+
+    func testRulesMatchAsInTheEngine() {
+        let store = ProfileStore(defaults: freshDefaults(), keychain: keychain)
+        store.rules = [SiteRule(site: "*.bank.example", profileId: "tor")]
+        for host in ["bank.example", "www.bank.example", "WWW.Bank.example."] {
+            XCTAssertEqual(store.ruleProfile(for: host)?.id, "tor", host)
+        }
+        XCTAssertNil(store.ruleProfile(for: "notbank.example"))
     }
 
     func testAClosedDNSServiceIsReplaced() {
@@ -133,10 +168,10 @@ final class ProfileStoreTests: XCTestCase {
         XCTAssertEqual(json["token"] as? String, "t0123456789abcdefgh")
         XCTAssertEqual(json["torSocksPort"] as? Int, 0, "Tor is off")
         let profiles = try XCTUnwrap(json["profiles"] as? [[String: Any]])
-        XCTAssertEqual(profiles.map { $0["id"] as? String }, ["direct", de.id])
-        XCTAssertEqual(profiles[1]["kind"] as? String, "socks5")
-        XCTAssertEqual(profiles[1]["host"] as? String, "de.example")
-        XCTAssertEqual(profiles[1]["password"] as? String, "p")
+        XCTAssertEqual(profiles.map { $0["id"] as? String }, ["direct", "tor", de.id])
+        XCTAssertEqual(profiles[2]["kind"] as? String, "socks5")
+        XCTAssertEqual(profiles[2]["host"] as? String, "de.example")
+        XCTAssertEqual(profiles[2]["password"] as? String, "p")
         let dns = try XCTUnwrap(json["dns"] as? [String: Any])
         XCTAssertEqual(dns["mode"] as? String, "doh")
         XCTAssertEqual(dns["bootstrap"] as? [String], ["9.9.9.9"])

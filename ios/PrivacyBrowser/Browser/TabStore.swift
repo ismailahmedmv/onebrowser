@@ -28,7 +28,7 @@ final class TabStore {
     private static var sharedPhishing = PhishingList(data: nil)
 
     /// Where the open tabs are saved. Tests use their own file.
-    private let sessionURL: URL
+    let sessionURL: URL
 
     init(settings: AppSettings, blocker: ContentBlocker, network: AppNetwork,
          sessionURL: URL = TabSessionFile.defaultURL, startPrivate: Bool = false) {
@@ -99,7 +99,12 @@ final class TabStore {
             let profileID: String? = network.profiles.unreadable ? saved.profileID : network.profiles.profile(id: saved.profileID)?.id
             let tab = newTab(profileID: profileID, groupID: groupID)
             tab.restore(from: saved)
-            if profileID == nil, groupID == nil { tab.loseProfile(saved.profileID, movingTo: tab.profileID) }
+            // Also in a group: its own profile may be gone, or the page may have
+            // been waiting for the person since its site rule went.
+            let hidden = network.profiles.profile(id: saved.profileID)?.usesProxy == true
+            if profileID == nil || (groupID != nil && hidden && !tab.profile.usesProxy) {
+                tab.loseProfile(saved.profileID, movingTo: tab.profileID)
+            }
             restored.append(tab)
         }
         let index = session.selected.flatMap { restored.indices.contains($0) ? $0 : nil } ?? restored.count - 1
@@ -194,7 +199,7 @@ final class TabStore {
     /// Closes a group's tabs and deletes its cookies and logins.
     func deleteGroup(_ group: TabGroup) async {
         for store in Self.all { for tab in store.tabs(in: group) { store.close(tab) } }
-        let torRules = network.profiles.rules.map(\.profileId).filter { BrowsingProfile.torCountry(id: $0) != nil }
+        let torRules = network.profiles.rules.map(\.profileId).filter { $0 == BrowsingProfile.torID || BrowsingProfile.torCountry(id: $0) != nil }
         network.profiles.groups.removeAll { $0.id == group.id }
         network.apply()
         await network.engine.removeData(for: group, profileIDs: network.profiles.profiles.map(\.id) + torRules)
@@ -454,16 +459,21 @@ final class TabStore {
     /// Applies changed profiles, DNS or Tor settings. Tabs whose route
     /// changed get a new web view, because open connections keep the old one.
     func applyNetworkChange(rebuildAll: Bool = false) {
-        network.apply()
-        for tab in everyTab {
-            if network.profiles.profile(id: tab.profileID) == nil {
-                // Until the saved servers can be read, the tab keeps its
-                // choice and opens nothing.
-                if network.profiles.unreadable { continue }
-                // Its profile was deleted (or Tor turned off).
+        let gone = { (tab: BrowserTab) in self.network.profiles.profile(id: tab.profileID) == nil }
+        if !network.profiles.unreadable {
+            // Their profile was deleted. Before the engine hears of it: a
+            // group's pages would go on through the default.
+            for tab in everyTab where gone(tab) {
                 let group = network.profiles.group(id: tab.groupID)
                 tab.loseProfile(tab.profileID, movingTo: group.map { network.profiles.profile(for: $0).id } ?? network.profiles.defaultProfile.id)
-            } else if let group = network.profiles.group(id: tab.groupID) {
+            }
+        }
+        network.apply()
+        for tab in everyTab {
+            // Until the saved servers can be read, the tab keeps its choice
+            // and opens nothing.
+            if gone(tab) { continue }
+            if let group = network.profiles.group(id: tab.groupID) {
                 // Group tabs follow the group's country (or the default).
                 tab.switchProfile(to: network.profiles.profile(for: group).id, chosen: false)
                 if rebuildAll { tab.rebuildWebView() }

@@ -138,7 +138,7 @@ class ListsTest {
     @Test fun savedTabsRoundTrip() {
         val s = SavedSession(listOf(
             SavedTab("https://a.example/x?q=1\t2", "Title\nwith tab\t", "de", null),
-            SavedTab("http://b.example/", "", null, "g1"),
+            SavedTab("http://b.example/", "", null, "g1", waits = true),
         ), 1)
         assertEquals(s, SavedSession.decode(s.encode()))
         assertNull(SavedSession.decode("v2\t0\nhttps://a"))

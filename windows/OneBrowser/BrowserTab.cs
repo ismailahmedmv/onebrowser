@@ -356,6 +356,7 @@ public sealed class BrowserTab
     public void Navigate(string url)
     {
         if (IsClosed || (_core == null && _opening == null)) return;
+        _staysFor.Clear();
         var rule = _services.Network.RuleAfter(Site.HostOf(url), RuleId, CountryId, GroupId, stays: false);
         if (rule != RuleId) _ = CrossAsync(rule, url);
         else if (_core == null) _opening = url;
@@ -365,10 +366,24 @@ public sealed class BrowserTab
     /// <summary>Opens a new tab's first address: the tab was made for its site's rule already.</summary>
     public void OpenFirst(string url) => NavigateHere(url);
 
+    /// <summary>
+    /// Hosts of pages the app itself opens in this view, until one is open.
+    /// WebView2 calls each Navigate the person's, so without this the tab
+    /// would leave its site rule when the app cleans a link or upgrades it to
+    /// https, and a page could make it do so.
+    /// </summary>
+    private readonly HashSet<string> _staysFor = new(StringComparer.OrdinalIgnoreCase);
+
+    private void Go(CoreWebView2 core, string url)
+    {
+        if (Uri.TryCreate(url, UriKind.Absolute, out var parsed)) _staysFor.Add(parsed.Host);
+        core.Navigate(url);
+    }
+
     private void NavigateHere(string url)
     {
         if (_core == null) return;
-        try { _core.Navigate(url); }
+        try { Go(_core, url); }
         catch (ArgumentException) { _core.Navigate(_services.Settings.SearchEngine.SearchUrl(url)); }
     }
 
@@ -377,6 +392,17 @@ public sealed class BrowserTab
     {
         var url = AddressParser.UrlFor(typed, _services.Settings.SearchEngine);
         if (url != null) Navigate(url);
+    }
+
+    /// <summary>
+    /// Takes the page away because its tab group's profile was deleted: it
+    /// would go on with the real address. Back opens it again.
+    /// </summary>
+    public void StopLostPage()
+    {
+        ForgetLeft();
+        if (_core != null && _pageHost != null)
+            ShowOwn(_core, StartPage.MessageHtml("This tab's country profile was deleted", "Its group follows the default for new tabs now. Go back to open the page that way."));
     }
 
     public void ShowBlank()
@@ -560,10 +586,14 @@ public sealed class BrowserTab
         if (sender.Settings.IsReputationCheckingRequired != settings.SmartScreen)
             sender.Settings.IsReputationCheckingRequired = settings.SmartScreen;
 
+        // A pop-up stays, because it can talk to the page that opened it.
+        var stays = _isPopup || e.IsRedirected || !e.IsUserInitiated || isForm || _staysFor.Contains(parsed.Host) ||
+            (_pageHost != null && Site.Base(parsed.Host) == Site.Base(_pageHost));
+
         if (!isForm && settings.CleanTrackingLinks && LinkCleaner.Clean(uri) is { } cleaned && cleaned != uri)
         {
             e.Cancel = true;
-            sender.Navigate(cleaned);
+            if (stays) Go(sender, cleaned); else sender.Navigate(cleaned);
             return;
         }
 
@@ -578,7 +608,7 @@ public sealed class BrowserTab
             }
             var https = new UriBuilder(parsed) { Scheme = "https", Port = parsed.IsDefaultPort ? -1 : parsed.Port }.Uri.AbsoluteUri;
             _upgraded[https] = uri;
-            sender.Navigate(https);
+            if (stays) Go(sender, https); else sender.Navigate(https);
             return;
         }
 
@@ -590,9 +620,6 @@ public sealed class BrowserTab
             return;
         }
 
-        // A pop-up stays, because it can talk to the page that opened it.
-        var stays = _isPopup || e.IsRedirected || !e.IsUserInitiated || isForm ||
-            (_pageHost != null && Site.Base(parsed.Host) == Site.Base(_pageHost));
         var rule = _services.Network.RuleAfter(parsed.Host, RuleId, CountryId, GroupId, stays);
         if (rule != RuleId)
         {
@@ -672,6 +699,7 @@ public sealed class BrowserTab
             ShowOwn(sender, StartPage.NoHttpsHtml(http));
         }
         _lastLoadOk = e.IsSuccess;
+        if (e.IsSuccess) _staysFor.Clear();
         if (e.IsSuccess && !IsPrivate && _pageHost != null) PageVisited?.Invoke(this);
         if (BlockedOnPage > 0)
         {
@@ -704,7 +732,7 @@ public sealed class BrowserTab
             if (Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == "http")
             {
                 HttpAllowed.Add(u.Host);
-                sender.Navigate(url);
+                Go(sender, url);
             }
         }
         else if (message.StartsWith("danger-ok:", StringComparison.Ordinal) && _dangerUrl != null)
@@ -713,7 +741,7 @@ public sealed class BrowserTab
             if (url == _dangerUrl && Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme is "http" or "https")
             {
                 _dangerAllowed.Add(u.Host);
-                sender.Navigate(url);
+                Go(sender, url);
             }
         }
         else if (message == "danger-back")

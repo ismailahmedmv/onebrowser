@@ -356,20 +356,22 @@ class CountryProfiles(context: Context, private val sealer: Sealer = KeystoreSea
         }
 
     /**
-     * A profile by id. A Tor country is found while Tor is off too: its pages
-     * then stay closed, rather than going out through the default.
+     * A profile by id. Tor and its countries are found while Tor is off too:
+     * their pages then stay closed, rather than going out through the default.
      */
     fun profile(id: String?): CountryProfile? =
-        id?.let { wanted -> CountryProfile.torCountry(wanted) ?: profiles.firstOrNull { it.id == wanted } }
+        if (id == CountryProfile.TOR_ID) CountryProfile.tor
+        else id?.let { wanted -> CountryProfile.torCountry(wanted) ?: profiles.firstOrNull { it.id == wanted } }
 
     /**
-     * The profiles to offer where [id] is chosen now. A Tor country is only
-     * among them once it's chosen; the full list is TorCountryDialog.
+     * The profiles to offer where [id] is chosen now. A Tor country, or Tor
+     * while it's off, is only among them once it's chosen; the full list of
+     * countries is TorCountryDialog.
      */
     fun choices(id: String?): List<CountryProfile> {
-        val country = CountryProfile.torCountry(id) ?: return profiles
+        val chosen = profile(id)?.takeIf { p -> profiles.none { it.id == p.id } } ?: return profiles
         val (builtin, own) = profiles.partition { it.kind == ProfileKind.Direct || it.kind == ProfileKind.Tor }
-        return builtin + country + own
+        return builtin + chosen + own
     }
 
     /** The countries Tor has exits in with how many, as last heard from Tor, in the engine's JSON; "" before that. */
@@ -479,6 +481,9 @@ class CountryProfiles(context: Context, private val sealer: Sealer = KeystoreSea
             dns.put("mode", "doh").put("url", doh.first)
             if (doh.second.isNotEmpty()) dns.put("bootstrap", JSONArray(doh.second))
         }
+        // Tor is always listed: while it's off its port is 0, and the engine
+        // refuses what asks for it.
+        val profiles = if (torEnabled) profiles else listOf(CountryProfile.direct, CountryProfile.tor) + customProfiles
         val ids = profiles.map { it.id }.toSet()
         // The engine has the Tor countries without being told.
         fun known(id: String) = id in ids || CountryProfile.torCountry(id) != null

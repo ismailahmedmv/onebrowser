@@ -328,8 +328,12 @@ public sealed class NetworkStore
         SaveProfiles();
     }
 
+    /// <summary>These groups lost their profile, so they follow the default now. Before the engine hears of it.</summary>
+    public event Action<IReadOnlyList<string>>? GroupsLostProfile;
+
     public void Delete(string id)
     {
+        var lost = Prefs.Groups.Where(g => g.ProfileId == id).Select(g => g.Id).ToList();
         _custom.RemoveAll(p => p.Id == id);
         Prefs.Rules.RemoveAll(r => r.ProfileId == id);
         for (var i = 0; i < Prefs.Groups.Count; i++)
@@ -337,6 +341,7 @@ public sealed class NetworkStore
         if (Prefs.DefaultProfileId == id) Prefs.DefaultProfileId = CountryProfile.DirectId;
         SaveProfiles();
         SavePrefs();
+        if (lost.Count > 0) GroupsLostProfile?.Invoke(lost);
     }
 
     public void AddGroup(TabGroup group)

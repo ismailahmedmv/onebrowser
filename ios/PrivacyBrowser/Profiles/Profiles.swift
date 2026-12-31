@@ -291,17 +291,19 @@ final class ProfileStore {
 
     func profile(id: String?) -> BrowsingProfile? {
         guard let id else { return nil }
-        // Also while Tor is off: its pages then stay closed, rather than
-        // going out through the default.
+        // Tor and its countries also while Tor is off: their pages then stay
+        // closed, rather than going out through the default.
+        if id == BrowsingProfile.torID { return .tor }
         return BrowsingProfile.torCountry(id: id) ?? profiles.first { $0.id == id }
     }
 
-    /// The profiles to offer where `id` is chosen now. A Tor country is only
-    /// among them once it's chosen; the full list is TorCountryList.
+    /// The profiles to offer where `id` is chosen now. A Tor country, or Tor
+    /// while it's off, is only among them once it's chosen; the full list of
+    /// countries is TorCountryList.
     func choices(including id: String?) -> [BrowsingProfile] {
-        guard let country = BrowsingProfile.torCountry(id: id) else { return profiles }
         var all = profiles
-        all.insert(country, at: all.lastIndex { $0.kind == .direct || $0.kind == .tor }.map { $0 + 1 } ?? 0)
+        guard let chosen = profile(id: id), !all.contains(where: { $0.id == chosen.id }) else { return all }
+        all.insert(chosen, at: all.lastIndex { $0.kind == .direct || $0.kind == .tor }.map { $0 + 1 } ?? 0)
         return all
     }
 
@@ -358,8 +360,12 @@ final class ProfileStore {
     /// as the network engine does (config.go, matchSite); first rule wins.
     func ruleProfile(for host: String?) -> BrowsingProfile? {
         guard !rules.isEmpty, let host = host?.lowercased() else { return nil }
-        return rules.first { profile(id: $0.profileId) != nil && (host == $0.site || host.hasSuffix("." + $0.site)) }
-            .flatMap { profile(id: $0.profileId) }
+        let clean = host.hasSuffix(".") ? String(host.dropLast()) : host
+        return rules.first { rule in
+            let site = rule.site.hasPrefix("*.") ? String(rule.site.dropFirst(2)) : rule.site
+            return profile(id: rule.profileId) != nil && (clean == site || clean.hasSuffix("." + site))
+        }
+        .flatMap { profile(id: $0.profileId) }
     }
 
     /// The profile a site rule puts a tab on when it opens a page on `host`,
@@ -434,6 +440,9 @@ final class ProfileStore {
         if let doh = dohURL(presets: presets) {
             dns = DNS(mode: "doh", url: doh.url, bootstrap: doh.bootstrap.isEmpty ? nil : doh.bootstrap)
         }
+        // Tor is always listed: while it's off its port is 0, and the engine
+        // refuses what asks for it.
+        let profiles = torEnabled ? self.profiles : [.direct, .tor] + customProfiles
         // The engine has the Tor countries without being told.
         let ids = Set(profiles.map(\.id))
         let known = { (id: String) in ids.contains(id) || BrowsingProfile.torCountry(id: id) != nil }

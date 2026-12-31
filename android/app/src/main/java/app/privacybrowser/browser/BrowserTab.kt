@@ -119,6 +119,8 @@ class BrowserTab(
     internal var sleepingState: android.os.Bundle? = null
     /** A restored tab whose page loads when it's first shown. */
     var pendingLoad = false
+    /** True while the page waits for a tap, because it would see the real address now (TabManager.waitForTap). */
+    internal var waitsForTap = false
 
     /** Host and address of the page that is open, read by the network thread. */
     @Volatile var pageHost: String? = null

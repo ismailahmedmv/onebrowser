@@ -129,6 +129,16 @@ try {
   Wait-For 40 { Events $start | Where-Object { $_.kind -eq 'http' -and $_.host -eq 'gate-ruled.lab.test' } } | Out-Null
   Check ([bool](Events $start | Where-Object { $_.kind -eq 'http' -and $_.host -eq 'gate-ruled.lab.test' -and $_.exit -eq 'lab-tcp-reality' })) 'A redirect to a site with a rule moves the tab'
   Only-Through 'lab-tcp-reality' $start 'gate-ruled.lab.test' 'A redirect to a site with a rule'
+  # A site with a rule sends its tab on. The app opens these addresses again
+  # itself, cleaned or with https, and the tab must stay on the profile.
+  foreach ($case in @('cleaned', 'https%3A%2F%2Fcleaned-left.lab.test%2F%3Fgclid%3D1'), @('upgraded', 'http%3A%2F%2Fupgraded-left.lab.test%2F')) {
+    $name, $to = $case
+    $start = Now
+    Open "https://gate-ruled.lab.test/redirect?to=$to"
+    Wait-For 40 { Events $start | Where-Object { $_.kind -eq 'http' -and $_.host -eq "$name-left.lab.test" } } | Out-Null
+    Check ([bool](Events $start | Where-Object { $_.kind -eq 'http' -and $_.host -eq "$name-left.lab.test" -and $_.exit -eq 'lab-tcp-reality' })) "A site with a rule leads to a $name address through the same profile"
+    Only-Through 'lab-tcp-reality' $start "$name-left.lab.test" "A $name address after a site with a rule"
+  }
 
   Write-Host '--- Leaks'
   Set-Network @() @{}

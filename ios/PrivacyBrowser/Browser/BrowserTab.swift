@@ -47,7 +47,7 @@ final class BrowserTab: NSObject, Identifiable {
         guard let url = dangerWarning, let host = url.host()?.lowercased() else { return }
         dangerAllowed.insert(host)
         dangerWarning = nil
-        webView.load(URLRequest(url: url))
+        start(url)
     }
 
     func leaveDangerousSite() {
@@ -94,6 +94,13 @@ final class BrowserTab: NSObject, Identifiable {
     /// must be made from it, so the page that opened it can talk to it
     /// (window.opener), which sign-in and payment windows need.
     @ObservationIgnored private var openerConfiguration: WKWebViewConfiguration?
+    /// The address of the page on screen, nil before the first one.
+    @ObservationIgnored private var shownURL: URL?
+    /// The person's own load, until its page shows or another load takes over.
+    @ObservationIgnored private var personLoad: WKNavigation?
+    @ObservationIgnored private var personLoading = false
+    /// A page opened this tab, so it can write in it before anything loads.
+    private let isPopup: Bool
     /// The tab that opened this one as a pop-up; it shows again when this closes.
     @ObservationIgnored weak var opener: BrowserTab?
     /// How a pop-up was opened, until its first real page has been checked:
@@ -138,6 +145,7 @@ final class BrowserTab: NSObject, Identifiable {
         openerConfiguration: WKWebViewConfiguration? = nil, opener: BrowserTab? = nil, tappedLink: Bool = false
     ) {
         self.openerConfiguration = openerConfiguration
+        isPopup = opener != nil
         self.isPrivate = isPrivate
         self.groupID = groupID
         self.profileID = profileID
@@ -189,14 +197,42 @@ final class BrowserTab: NSObject, Identifiable {
         start(url)
     }
 
+    /// Opens an address the person asked for, which shows at once.
     private func start(_ url: URL) {
+        let webView = self.webView
+        personLoading = true
         guard url.isFileURL else {
-            webView.load(URLRequest(url: url))
+            personLoad = webView.load(URLRequest(url: url))
             return
         }
         // Kept until the tab closes, so Back can return to it.
         if openedFile != url { openedFile = url }
-        webView.loadFileURL(url, allowingReadAccessTo: url)
+        personLoad = webView.loadFileURL(url, allowingReadAccessTo: url)
+    }
+
+    /// Takes over WebKit's address, which is the one being loaded long before
+    /// its page shows. A page could send itself to a bank's address that never
+    /// answers and stay on screen under the bank's name. So while another
+    /// site's page is on its way, the address stays that of the page on
+    /// screen, unless the person opened it.
+    private func updateAddress() {
+        guard let next = madeWebView?.url else { return }
+        if let shownURL {
+            if Self.sameOrigin(next, shownURL) {
+                self.shownURL = next
+                url = next
+            } else {
+                url = personLoading ? next : shownURL
+            }
+        } else {
+            url = personLoading || !isPopup ? next : URL(string: "about:blank")
+        }
+    }
+
+    static func sameOrigin(_ a: URL, _ b: URL) -> Bool {
+        guard a != b else { return true }
+        guard let scheme = a.scheme?.lowercased(), scheme == "https" || scheme == "http" else { return false }
+        return scheme == b.scheme?.lowercased() && a.host()?.lowercased() == b.host()?.lowercased() && a.port == b.port
     }
 
     func reload() {
@@ -322,14 +358,17 @@ final class BrowserTab: NSObject, Identifiable {
         guard let fallback = insecureFallback, let host = fallback.host() else { return }
         insecureHostsAllowed.insert(host.lowercased())
         insecureFallback = nil
-        webView.load(URLRequest(url: fallback))
+        start(fallback)
     }
 
     private func makeWebView() -> WKWebView {
         let configuration: WKWebViewConfiguration
         let profile = self.profile
         let throughEngine = network.directThroughEngine
-        let isPopup = openerConfiguration != nil
+        let hasOpenersStore = openerConfiguration != nil
+        shownURL = nil
+        personLoad = nil
+        personLoading = false
         if let opener = openerConfiguration {
             // A pop-up: WebKit's configuration already has the opener's data
             // store and route. It gets its own scripts and rule lists, so
@@ -342,7 +381,7 @@ final class BrowserTab: NSObject, Identifiable {
         }
         // Each private tab gets its own throwaway storage, like Safari. Each
         // country profile keeps its own cookies, routed through its server.
-        if isPopup {
+        if hasOpenersStore {
             // Keeps the opener's store, so a sign-in there counts here too.
         } else if let group = network.profiles.group(id: groupID) {
             // A group's tabs share one store, and only with each other.
@@ -644,10 +683,8 @@ final class BrowserTab: NSObject, Identifiable {
                     }
                 }
             },
-            webView.observe(\.url) { [weak self] webView, _ in
-                MainActor.assumeIsolated {
-                    if let url = webView.url { self?.url = url }
-                }
+            webView.observe(\.url) { [weak self] _, _ in
+                MainActor.assumeIsolated { self?.updateAddress() }
             },
             webView.observe(\.estimatedProgress) { [weak self] webView, _ in
                 MainActor.assumeIsolated { self?.progress = webView.estimatedProgress }
@@ -821,10 +858,21 @@ extension BrowserTab: WKNavigationDelegate {
         loadError = nil
         insecureFallback = nil
         isUnderWay = true
+        if navigation !== personLoad {
+            personLoad = nil
+            personLoading = false
+            updateAddress()
+        }
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         isUnderWay = false
+        personLoad = nil
+        personLoading = false
+        if let committed = webView.url {
+            shownURL = committed
+            url = committed
+        }
         isReader = readerNavigation
         readerNavigation = false
         blockedHosts = [:]
@@ -840,11 +888,17 @@ extension BrowserTab: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         isUnderWay = false
+        if navigation === personLoad {
+            personLoad = nil
+            personLoading = false
+        }
         let nsError = error as NSError
         if nsError.domain == NSURLErrorDomain, nsError.code == NSURLErrorCancelled { return }
         // WebKit reports "frame load interrupted" when a download or app link takes over.
         if nsError.domain == "WebKitErrorDomain", nsError.code == 102 { return }
         let failedURL = (nsError.userInfo[NSURLErrorFailingURLErrorKey] as? URL)
+        // The problem page covers the tab, so it can say which address it was.
+        if shownURL == nil, let failedURL { url = failedURL }
         if isUpgradeFailure(error),
            let failedHost = failedURL?.host() ?? webView.url?.host(), upgrade.isTrying(failedHost),
            var components = failedURL.flatMap({ URLComponents(url: $0, resolvingAgainstBaseURL: false) }) {
@@ -857,6 +911,8 @@ extension BrowserTab: WKNavigationDelegate {
            groupID != nil || network.engine.needsEngine(profile, throughEngine: network.directThroughEngine) {
             // Says more than "can't connect", which is all WebKit knows.
             loadError = reason
+        } else if profile.kind == .tor, !network.profiles.torEnabled {
+            loadError = "This tab uses Tor, and Tor is off, so nothing was opened. Turn Tor on in Settings, or choose another country for the tab."
         } else {
             loadError = error.localizedDescription
         }

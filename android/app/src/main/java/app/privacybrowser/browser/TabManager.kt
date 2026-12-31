@@ -48,6 +48,7 @@ import app.privacybrowser.network.AppNetwork
 import app.privacybrowser.network.CountryProfile
 import app.privacybrowser.network.GroupColour
 import app.privacybrowser.network.NetworkEngine
+import app.privacybrowser.network.ProfileKind
 import app.privacybrowser.network.TabGroup
 import app.privacybrowser.settings.AppSettings
 import java.io.ByteArrayInputStream
@@ -161,7 +162,7 @@ class TabManager(
         }
         val saved = tabs.mapNotNull { tab ->
             tab.url?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
-                ?.let { SavedTab(it, tab.title, tab.countryId, tab.groupId, tab.ruleId) to tab }
+                ?.let { SavedTab(it, tab.title, tab.countryId, tab.groupId, tab.ruleId, tab.waitsForTap) to tab }
         }
         if (!settings.restoreTabs || saved.isEmpty()) {
             sessionPrefs.edit().remove(K_SESSION).apply()
@@ -184,8 +185,9 @@ class TabManager(
                 it.url = saved.url
                 it.title = saved.title
                 it.pendingLoad = true
-                // The rule is gone, so the page would see the real address.
-                if (saved.ruleId != null && !routeOf(it).usesProxy) waitForTap(it, null)
+                // Its rule or country is gone, or it was waiting already: the page would see the real address.
+                val gone = saved.waits || saved.ruleId != null || saved.countryId != null && network.profiles.profile(saved.countryId) == null
+                if (gone && !routeOf(it).usesProxy) waitForTap(it, null)
             }
         }
         select(restored[session.selected ?: restored.lastIndex])
@@ -334,8 +336,20 @@ class TabManager(
      * profile doesn't live on in another: its tab starts afresh.
      */
     fun applyNetworkChange() {
+        // First those that would go out directly now, before the engine hears
+        // of it: their open pages could go on there.
+        val (exposed, others) = (tabs + privateTabs).partition { tab ->
+            val rule = ruleAfter(tab, tab.host, stays = true)
+            tab.route?.usesProxy == true && !network.effectiveProfile(tab.countryId, tab.groupId, rule).usesProxy
+        }
+        followNetworkChange(exposed)
         network.apply()
-        (tabs + privateTabs).forEach { tab ->
+        followNetworkChange(others)
+        removeUnusedCountryProfiles()
+    }
+
+    private fun followNetworkChange(changed: List<BrowserTab>) {
+        changed.forEach { tab ->
             discardBlockedPopup(tab)
             val before = tab.route
             val ruleBefore = tab.ruleId
@@ -356,7 +370,6 @@ class TabManager(
                 updateWebRtcGuard(tab)
             }
         }
-        removeUnusedCountryProfiles()
     }
 
     /** The phone's text size changed. New WebViews follow it by themselves; open ones need to be told. */
@@ -448,6 +461,7 @@ class TabManager(
         if (routeUnavailable(tab)) return refuseLoad(tab)
         if (dangerous(tab, url)) return
         val rule = ruleAfter(tab, Uri.parse(url).host, stays)
+        tab.waitsForTap = false
         if (rule != tab.ruleId) cross(tab, rule, leaving(tab))
         updatePageScripts(tab, Uri.parse(url).host)
         tab.loadError = null
@@ -826,6 +840,7 @@ class TabManager(
     /** The page would see the real address now, so it opens only when the person asks. */
     private fun waitForTap(tab: BrowserTab, before: String?) {
         tab.pendingLoad = false
+        tab.waitsForTap = true
         tab.loadError = "This tab went through ${before ?: "another profile"}, which it no longer uses. Try again to open the page directly, with your own address."
     }
 
@@ -869,9 +884,9 @@ class TabManager(
                 .filter { it.startsWith(COUNTRY_PREFIX) || it.startsWith(GROUP_PREFIX) }
                 .filter { name ->
                     val (own, rule) = name.substringBefore(BrowserTab.RULE_INFIX) to name.substringAfter(BrowserTab.RULE_INFIX, "")
-                    // A Tor country's cookies stay, like Tor's own while it's on.
-                    val torCountry = CountryProfile.torCountry(own.removePrefix(COUNTRY_PREFIX)) != null
-                    own !in known && !torCountry || rule.isNotEmpty() && network.profiles.profile(rule) == null
+                    // Tor's cookies stay while it's off: its tabs do too.
+                    val tor = own.removePrefix(COUNTRY_PREFIX).let { it == CountryProfile.TOR_ID || CountryProfile.torCountry(it) != null }
+                    own !in known && !tor || rule.isNotEmpty() && network.profiles.profile(rule) == null
                 }
                 .forEach(::deleteProfile)
         }
@@ -970,7 +985,7 @@ class TabManager(
         destroy(renewWebView(tab), isPrivate = false)
         tab.isLoading = false
         // A sleeping or restored tab opens its page when it's next shown.
-        if (tab.sleepingState != null || tab.pendingLoad) return
+        if (tab.sleepingState != null || tab.pendingLoad || tab.waitsForTap) return
         val url = tab.url ?: return
         // Tabs share a renderer, so another tab's page may have stopped it.
         if (tab.id != selectedId) {
@@ -1137,6 +1152,11 @@ class TabManager(
 
     private fun emptyResponse() = WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
 
+    /** Whether the last tap was on a link. */
+    private fun onLink(view: WebView): Boolean = view.hitTestResult.type.let {
+        it == WebView.HitTestResult.SRC_ANCHOR_TYPE || it == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
+    }
+
     private inner class Client(private val tab: BrowserTab) : WebViewClient() {
         private var proxySignIns = 0
 
@@ -1236,7 +1256,9 @@ class TabManager(
             }
             if (dangerous(tab, uri.toString())) return true
             // A pop-up stays, because it can talk to the page that opened it.
-            val stays = tab.openerId != null || request.isRedirect || !request.hasGesture() ||
+            // A gesture alone isn't the person leaving: a script has one too
+            // for a while after any tap, as a sign-in or payment button does.
+            val stays = tab.openerId != null || request.isRedirect || !request.hasGesture() || !onLink(view) ||
                 uri.host?.let(Site::base) == tab.pageHost?.let(Site::base)
             if (ruleAfter(tab, uri.host, stays) != tab.ruleId) {
                 // Not now: this WebView is still in use, and it goes away.
@@ -1306,7 +1328,11 @@ class TabManager(
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (!request.isForMainFrame) return
             if (fellBackToHttp(request.url)) return
-            tab.loadError = error.description?.toString() ?: "The page couldn't be opened."
+            tab.loadError = if (!network.profiles.torEnabled && routeOf(tab).kind == ProfileKind.Tor) {
+                "This tab uses Tor, and Tor is off, so nothing was opened. Turn Tor on in Settings, or choose another country for the tab."
+            } else {
+                error.description?.toString() ?: "The page couldn't be opened."
+            }
         }
 
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
@@ -1348,8 +1374,7 @@ class TabManager(
             if (settings.popupsBlocked(tab.pageHost, tab.isPrivate) && !isUserGesture) return false
             if (routeUnavailable(tab)) return false
             val transport = resultMsg.obj as? WebView.WebViewTransport ?: return false
-            val hit = view.hitTestResult.type
-            val onLink = hit == WebView.HitTestResult.SRC_ANCHOR_TYPE || hit == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
+            val onLink = onLink(view)
             // A tab opened from a group joins the group.
             val newTab = newTab(
                 isPrivate = tab.isPrivate, sharedProfile = tab.baseProfileName, countryId = tab.countryId,

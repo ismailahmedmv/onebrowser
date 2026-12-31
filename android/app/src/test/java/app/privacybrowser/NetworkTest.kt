@@ -73,6 +73,30 @@ class CountryProfilesTest {
         assertFalse(store.profiles.any { it.id == CountryProfile.TOR_ID })
     }
 
+    /** What was put on Tor must never go out through the default instead. */
+    @Test fun turningTorOffKeepsEverythingOnTor() {
+        store.torEnabled = true
+        store.defaultProfileId = CountryProfile.TOR_ID
+        val group = TabGroup(name = "Onion", profileId = CountryProfile.TOR_ID)
+        store.addGroup(group)
+        store.setRule("bank.example", CountryProfile.TOR_ID)
+        store.torEnabled = false
+
+        val again = CountryProfiles(context, PlainSealer(), "test_network")
+        assertEquals("the default mustn't drop to Direct", "tor", again.defaultProfile.id)
+        assertEquals("tor", again.profileFor(group).id)
+        assertEquals("tor", again.ruleProfile("www.bank.example")?.id)
+        assertEquals("it's what is chosen", listOf("direct", "tor"), again.choices("tor").map { it.id })
+        val o = JSONObject(again.engineConfig("tok", 9150, presets, again.defaultProfileId))
+        assertEquals("so the engine refuses it", 0, o.getInt("torSocksPort"))
+        assertEquals("tor", o.getString("appProfile"))
+        assertEquals("tor", o.getJSONObject("aliases").getString(group.engineUser))
+        assertEquals("tor", o.getJSONArray("rules").getJSONObject(0).getString("profileId"))
+        val network = AppNetwork(context, again, perTabProfiles = true)
+        assertEquals("tor", network.proxyUser("tor"))
+        assertEquals("tor", network.ruleAfter("bank.example", null, "direct", null, stays = false))
+    }
+
     @Test fun profilesSurviveARestartAndAreSealed() {
         val p = socks()
         store.add(listOf(p))
@@ -184,12 +208,9 @@ class CountryProfilesTest {
         assertTrue(network.mayUseProxy(null, null))
         assertTrue(network.mayUseProxy(null, null, listOf("news.example", "www.bbc.co.uk")))
         assertFalse(network.mayUseProxy(null, null, listOf("news.example")))
-        // A rule to Tor counts only while Tor is on, as in the engine's config.
+        // A rule to Tor counts while Tor is off too: its site opens nothing then.
         store.setRule("bbc.co.uk", CountryProfile.TOR_ID)
-        assertFalse(network.mayUseProxy(null, null))
-        store.torEnabled = true
         assertTrue(network.mayUseProxy(null, null))
-        store.torEnabled = false
         store.defaultProfileId = p.id
         assertTrue(network.mayUseProxy(null, null, listOf("bank.example")))
     }

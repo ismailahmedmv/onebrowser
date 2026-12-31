@@ -42,7 +42,11 @@ public sealed class NetworkStoreTests
         store.SetRule("www.Bank.example", p.Id);
         var g = TabGroup.New("Work", profileId: p.Id);
         store.AddGroup(g);
+        store.AddGroup(TabGroup.New("Other"));
+        IReadOnlyList<string> lost = [];
+        store.GroupsLostProfile += ids => lost = ids;
         store.Delete(p.Id);
+        Assert.AreEqual(g.Id, lost.Single());
         Assert.AreEqual(CountryProfile.DirectId, store.Prefs.DefaultProfileId);
         Assert.IsEmpty(store.Prefs.Rules);
         Assert.IsNull(store.Group(g.Id)!.ProfileId);
@@ -246,7 +250,7 @@ public sealed class NetworkStoreTests
         var net = new AppNetwork(store, folder);
         Assert.AreEqual("group-g1", net.UserFor(p.Id, "g1"));
         Assert.AreEqual(p.Id, net.UserFor(p.Id, null));
-        Assert.AreEqual("app", net.UserFor("deleted", null));
+        Assert.AreEqual("deleted", net.UserFor("deleted", null), "the engine refuses it; never the default instead");
         Assert.AreEqual("app", net.UserFor(null, "deleted-group"));
         Assert.AreEqual(p.Id, net.EffectiveProfile(null, "g1").Id);
     }

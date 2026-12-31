@@ -12,6 +12,29 @@ private func freshDefaults(_ name: String = #function) -> UserDefaults {
     return defaults
 }
 
+/// A local address that takes connections and never answers.
+private final class SilentServer {
+    let port: UInt16
+    private let handle: Int32
+
+    init() throws {
+        handle = socket(AF_INET, SOCK_STREAM, 0)
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let ready = withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(handle, $0, length) == 0 && listen(handle, 8) == 0 && getsockname(handle, $0, &length) == 0
+            }
+        }
+        port = UInt16(bigEndian: address.sin_port)
+        if !ready { throw POSIXError(.EADDRNOTAVAIL) }
+    }
+
+    func stop() { close(handle) }
+}
+
 /// A Mac app has a keychain only when it's signed by an Apple developer team.
 /// GitHub's Macs can't do that, so there tools/build_mac.sh says so and these
 /// tests are left to the iPhone and iPad runs. Anywhere else they fail if the
@@ -532,22 +555,87 @@ final class TabStoreTests: XCTestCase {
         XCTAssertNil(after("login.example", uk.id, stays: true), "its rule is gone")
     }
 
-    /// The page a Tor or proxy tab was on must not load again on its own over
-    /// another route when the profile goes away.
-    func testAPageDoesNotReloadWhenItsProfileIsGone() {
+    /// The page a proxy tab was on must not load again on its own over another
+    /// route when the profile goes away, in a group or not.
+    func testAPageDoesNotReloadWhenItsProfileIsGone() throws {
+        let store = makeStore()
+        let uk = BrowsingProfile(name: "UK", kind: .socks5, host: "uk.example", port: 1080)
+        store.network.profiles.add([uk])
+        let group = store.createGroup(name: "Streaming", colour: .teal, profileID: uk.id)
+        let grouped = try XCTUnwrap(store.selected)
+        let single = store.newTab(profileID: uk.id)
+        let page = URL(string: "https://example.com/")!
+        for tab in [grouped, single] {
+            tab.restore(from: SavedTab(url: page, title: "", profileID: uk.id, groupID: tab.groupID, state: nil))
+        }
+        store.network.profiles.delete(id: uk.id)
+        store.applyNetworkChange()
+        for tab in [grouped, single] {
+            XCTAssertEqual(tab.profileID, "direct")
+            XCTAssertTrue(tab.lostProfile)
+            XCTAssertNotNil(tab.loadError)
+            XCTAssertFalse(tab.isAsleep)
+            XCTAssertFalse(tab.webView.isLoading)
+            XCTAssertEqual(tab.savedTab().profileID, uk.id)
+        }
+
+        // Still waiting for the person after a relaunch.
+        store.saveSession()
+        let again = TabStore(settings: store.settings, blocker: ContentBlocker(), network: store.network, sessionURL: store.sessionURL)
+        let back = again.tabs.filter { $0.url == page }
+        XCTAssertEqual(back.count, 2)
+        XCTAssertEqual(back.filter { $0.groupID == group.id }.count, 1)
+        for tab in back {
+            XCTAssertTrue(tab.lostProfile)
+            XCTAssertFalse(tab.webView.isLoading)
+        }
+    }
+
+    /// With Tor off, a tab or group on Tor stays there and opens nothing.
+    func testTorTabsStayOnTorWhileItsOff() throws {
         let store = makeStore()
         store.network.profiles.torEnabled = true
-        let tab = store.newTab(profileID: "tor")
-        let page = URL(string: "https://example.com/")!
-        tab.restore(from: SavedTab(url: page, title: "", profileID: "tor", groupID: nil, state: nil))
+        let single = store.newTab(profileID: "tor")
+        store.createGroup(name: "Onion", colour: .teal, profileID: "tor")
+        let grouped = try XCTUnwrap(store.selected)
         store.network.profiles.torEnabled = false
         store.applyNetworkChange()
-        XCTAssertEqual(tab.profileID, "direct")
-        XCTAssertTrue(tab.lostProfile)
-        XCTAssertNotNil(tab.loadError)
-        XCTAssertFalse(tab.isAsleep)
-        XCTAssertFalse(tab.webView.isLoading)
-        XCTAssertEqual(tab.savedTab().profileID, "tor", "still waiting for the person after a relaunch")
+        for tab in [single, grouped] {
+            XCTAssertEqual(tab.profile.id, "tor")
+            XCTAssertTrue(tab.webRTCOff)
+            XCTAssertEqual(tab.webView.configuration.websiteDataStore.proxyConfigurations.count, 1)
+        }
+    }
+
+    /// The address bar names the page on screen, not one a page sends itself to.
+    func testAPageCantShowUnderAnotherAddress() async throws {
+        let store = makeStore()
+        store.settings.blockTrackers = false // no waiting for the lists
+        let tab = store.newTab()
+        tab.webView.loadHTMLString("<title>Mine</title>Log in", baseURL: URL(string: "https://mine.example/"))
+        for _ in 0..<100 where tab.title != "Mine" { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertEqual(tab.host, "mine.example")
+        // An address that takes the connection and never answers.
+        let silent = try SilentServer()
+        defer { silent.stop() }
+        _ = try await tab.webView.evaluateJavaScript("location.href = 'http://127.0.0.1:\(silent.port)/'; 1")
+        for _ in 0..<100 where !tab.webView.isLoading { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertTrue(tab.webView.isLoading, "it's on its way")
+        XCTAssertEqual(tab.webView.url?.host(), "127.0.0.1", "WebKit gives the new address already")
+        XCTAssertEqual(tab.host, "mine.example")
+        // The person's own choice shows at once.
+        tab.load(URL(string: "http://127.0.0.1:\(silent.port)/typed")!)
+        XCTAssertEqual(tab.host, "127.0.0.1")
+        tab.stop()
+    }
+
+    func testSameOrigin() {
+        func same(_ a: String, _ b: String) -> Bool { BrowserTab.sameOrigin(URL(string: a)!, URL(string: b)!) }
+        XCTAssertTrue(same("https://a.example/1", "https://A.example/2#x"))
+        XCTAssertFalse(same("https://a.example/", "https://a.example:444/"))
+        XCTAssertFalse(same("https://a.example/", "http://a.example/"))
+        XCTAssertFalse(same("https://a.example/", "https://b.a.example/"))
+        XCTAssertFalse(same("data:text/html,1", "data:text/html,2"))
     }
 
     func testDirectTabsUseTheEngineWhenASiteHasItsOwnProfile() {

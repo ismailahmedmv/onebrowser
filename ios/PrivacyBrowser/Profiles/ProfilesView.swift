@@ -27,7 +27,7 @@ struct ProfilesView: View {
             }
             Section {
                 Picker("New Tabs Use", selection: $profiles.defaultProfileID) {
-                    ForEach(profiles.profiles) { profile in
+                    ForEach(profiles.choices(including: profiles.defaultProfileID)) { profile in
                         Text("\(profile.flag) \(profile.name)").tag(profile.id)
                     }
                 }

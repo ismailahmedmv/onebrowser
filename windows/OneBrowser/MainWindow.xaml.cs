@@ -29,6 +29,11 @@ public sealed partial class MainWindow : Window
         InitFeatures();
         services.Network.Changed += () => DispatcherQueue.TryEnqueue(ShowEngineProblem);
         services.Network.PortLost += user => DispatcherQueue.TryEnqueue(() => _ = CloseLostTabsAsync(user));
+        services.Network.Store.GroupsLostProfile += groups =>
+        {
+            // At once: the engine sends these tabs through the default next.
+            foreach (var tab in _tabs.Values.Where(t => t.GroupId != null && t.RuleId == null && groups.Contains(t.GroupId))) tab.StopLostPage();
+        };
         AppWindow.Closing += (sender, e) =>
         {
             if (_shutDown) return;

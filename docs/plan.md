@@ -146,6 +146,9 @@ Take a line out when someone has tried it, and say here if it failed.
   - On iPhone, iPad and Mac, a page's script can click its own link to another
     site, and WebKit doesn't say that nobody tapped it. The tab leaves the
     rule's profile then.
+  - On Windows, a script that opens another site right after a click counts as
+    the person's own choice, because WebView2 says only that. A sign-in or
+    payment button that works that way leaves the rule's profile.
   - A form sent to a site with a rule, from a tab that isn't on the profile yet:
     the page opens, without what was in the form.
 - Android plays HLS video (most live streams) with its own player, outside
