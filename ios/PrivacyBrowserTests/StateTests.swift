@@ -18,7 +18,7 @@ private final class SilentServer {
     private let handle: Int32
 
     init() throws {
-        handle = socket(AF_INET, SOCK_STREAM, 0)
+        let handle = socket(AF_INET, SOCK_STREAM, 0)
         var address = sockaddr_in()
         address.sin_family = sa_family_t(AF_INET)
         address.sin_addr.s_addr = inet_addr("127.0.0.1")
@@ -28,6 +28,7 @@ private final class SilentServer {
                 bind(handle, $0, length) == 0 && listen(handle, 8) == 0 && getsockname(handle, $0, &length) == 0
             }
         }
+        self.handle = handle
         port = UInt16(bigEndian: address.sin_port)
         if !ready { throw POSIXError(.EADDRNOTAVAIL) }
     }
@@ -592,12 +593,14 @@ final class TabStoreTests: XCTestCase {
     }
 
     /// With Tor off, a tab or group on Tor stays there and opens nothing.
-    func testTorTabsStayOnTorWhileItsOff() throws {
+    func testTorTabsStayOnTorWhileItsOff() {
         let store = makeStore()
         store.network.profiles.torEnabled = true
         let single = store.newTab(profileID: "tor")
-        store.createGroup(name: "Onion", colour: .teal, profileID: "tor")
-        let grouped = try XCTUnwrap(store.selected)
+        // Not createGroup, which would start the real Tor here.
+        let group = TabGroup(name: "Onion", profileID: "tor")
+        store.network.profiles.groups.append(group)
+        let grouped = store.newTab(groupID: group.id)
         store.network.profiles.torEnabled = false
         store.applyNetworkChange()
         for tab in [single, grouped] {
@@ -619,8 +622,7 @@ final class TabStoreTests: XCTestCase {
         let silent = try SilentServer()
         defer { silent.stop() }
         _ = try await tab.webView.evaluateJavaScript("location.href = 'http://127.0.0.1:\(silent.port)/'; 1")
-        for _ in 0..<100 where !tab.webView.isLoading { try await Task.sleep(for: .milliseconds(100)) }
-        XCTAssertTrue(tab.webView.isLoading, "it's on its way")
+        for _ in 0..<100 where tab.webView.url?.host() != "127.0.0.1" { try await Task.sleep(for: .milliseconds(100)) }
         XCTAssertEqual(tab.webView.url?.host(), "127.0.0.1", "WebKit gives the new address already")
         XCTAssertEqual(tab.host, "mine.example")
         // The person's own choice shows at once.

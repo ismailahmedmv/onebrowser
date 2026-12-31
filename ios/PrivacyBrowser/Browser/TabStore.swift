@@ -121,7 +121,10 @@ final class TabStore {
     @discardableResult
     func newTab(url: URL? = nil, isPrivate: Bool = false, profileID: String? = nil, groupID: UUID? = nil) -> BrowserTab {
         let group = network.profiles.group(id: groupID)
-        let profile = group.map { network.profiles.profile(for: $0).id } ?? profileID ?? network.profiles.newTabProfileID
+        // While the saved servers can't be read, a group's tab keeps the one it
+        // is meant for, so it asks first if the person goes on without them.
+        let kept = network.profiles.unreadable ? group?.profileID : nil
+        let profile = kept ?? group.map { network.profiles.profile(for: $0).id } ?? profileID ?? network.profiles.newTabProfileID
         let tab = BrowserTab(
             isPrivate: isPrivate && group == nil, groupID: group?.id, profileID: profile,
             settings: settings, blocker: blocker, network: network, store: self
@@ -460,19 +463,31 @@ final class TabStore {
     /// changed get a new web view, because open connections keep the old one.
     func applyNetworkChange(rebuildAll: Bool = false) {
         let gone = { (tab: BrowserTab) in self.network.profiles.profile(id: tab.profileID) == nil }
+        var livePages = false
         if !network.profiles.unreadable {
-            // Their profile was deleted. Before the engine hears of it: a
-            // group's pages would go on through the default.
+            // Their profile was deleted.
             for tab in everyTab where gone(tab) {
+                if tab.groupID != nil, tab.hasPage { livePages = true }
                 let group = network.profiles.group(id: tab.groupID)
                 tab.loseProfile(tab.profileID, movingTo: group.map { network.profiles.profile(for: $0).id } ?? network.profiles.defaultProfile.id)
             }
         }
+        guard livePages else { return followNetworkChange(network, rebuildAll: rebuildAll) }
+        // The screen lets go of an old page a moment later. The engine still
+        // has the old settings until then: with the new ones, a group's page
+        // would go on through the default.
+        Task { [network] in
+            try? await Task.sleep(for: .milliseconds(500))
+            followNetworkChange(network, rebuildAll: rebuildAll)
+        }
+    }
+
+    private func followNetworkChange(_ network: AppNetwork, rebuildAll: Bool) {
         network.apply()
         for tab in everyTab {
             // Until the saved servers can be read, the tab keeps its choice
             // and opens nothing.
-            if gone(tab) { continue }
+            if network.profiles.profile(id: tab.profileID) == nil { continue }
             if let group = network.profiles.group(id: tab.groupID) {
                 // Group tabs follow the group's country (or the default).
                 tab.switchProfile(to: network.profiles.profile(for: group).id, chosen: false)

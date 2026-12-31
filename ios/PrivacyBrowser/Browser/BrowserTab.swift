@@ -442,6 +442,8 @@ final class BrowserTab: NSObject, Identifiable {
 
     /// When the tab was last on screen.
     @ObservationIgnored var lastActive = Date()
+    /// True while a page can be running in the tab.
+    var hasPage: Bool { madeWebView != nil && url != nil }
     /// True while the tab has no web view to save memory; it wakes when shown.
     var isAsleep: Bool { madeWebView == nil && restorePending }
 
@@ -570,7 +572,10 @@ final class BrowserTab: NSObject, Identifiable {
         ruleProfileID = nil
         crossings = []
         privateStores = PrivateStores()
+        let old = madeWebView
         dropWebView()
+        // Ends its scripts also while the screen still holds it.
+        old?.loadHTMLString("", baseURL: nil)
         guard page != nil else { return }
         lostProfileID = lost
         loadError = "\(gone) \(profile.name)."
@@ -678,7 +683,7 @@ final class BrowserTab: NSObject, Identifiable {
                 MainActor.assumeIsolated {
                     guard let self else { return }
                     self.title = webView.title ?? ""
-                    if !self.isPrivate, !self.isReader, let url = webView.url {
+                    if !self.isPrivate, !self.isReader, let url = self.shownURL {
                         self.store?.library.updateTitle(url: url, title: self.title)
                     }
                 }
@@ -863,6 +868,13 @@ extension BrowserTab: WKNavigationDelegate {
             personLoading = false
             updateAddress()
         }
+    }
+
+    func webView(_ webView: WKWebView, didReceiveServerRedirectForProvisionalNavigation navigation: WKNavigation!) {
+        // Not the address the person asked for any more, so it waits for its page.
+        personLoad = nil
+        personLoading = false
+        updateAddress()
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {

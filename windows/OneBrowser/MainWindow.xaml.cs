@@ -29,10 +29,13 @@ public sealed partial class MainWindow : Window
         InitFeatures();
         services.Network.Changed += () => DispatcherQueue.TryEnqueue(ShowEngineProblem);
         services.Network.PortLost += user => DispatcherQueue.TryEnqueue(() => _ = CloseLostTabsAsync(user));
-        services.Network.Store.GroupsLostProfile += groups =>
+        services.Network.Store.ProfileDeleted += (groups, wasDefault) =>
         {
-            // At once: the engine sends these tabs through the default next.
-            foreach (var tab in _tabs.Values.Where(t => t.GroupId != null && t.RuleId == null && groups.Contains(t.GroupId))) tab.StopLostPage();
+            // At once: the engine sends these tabs through the new default next.
+            var store = services.Network.Store;
+            foreach (var tab in _tabs.Values.Where(t => t.RuleId == null).ToList())
+                if (store.Group(tab.GroupId) is { } group ? groups.Contains(group.Id) || (wasDefault && group.ProfileId == null) : wasDefault && tab.CountryId == null)
+                    tab.StopLostPage();
         };
         AppWindow.Closing += (sender, e) =>
         {

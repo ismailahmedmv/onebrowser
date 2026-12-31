@@ -395,14 +395,14 @@ public sealed class BrowserTab
     }
 
     /// <summary>
-    /// Takes the page away because its tab group's profile was deleted: it
-    /// would go on with the real address. Back opens it again.
+    /// Takes the page away because the profile it used was deleted: it would
+    /// go on with the real address. Back opens it again.
     /// </summary>
     public void StopLostPage()
     {
         ForgetLeft();
         if (_core != null && _pageHost != null)
-            ShowOwn(_core, StartPage.MessageHtml("This tab's country profile was deleted", "Its group follows the default for new tabs now. Go back to open the page that way."));
+            ShowOwn(_core, StartPage.MessageHtml("This tab's country profile was deleted", "This tab follows the default for new tabs now. Go back to open the page that way."));
     }
 
     public void ShowBlank()
@@ -587,7 +587,8 @@ public sealed class BrowserTab
             sender.Settings.IsReputationCheckingRequired = settings.SmartScreen;
 
         // A pop-up stays, because it can talk to the page that opened it.
-        var stays = _isPopup || e.IsRedirected || !e.IsUserInitiated || isForm || _staysFor.Contains(parsed.Host) ||
+        // Back, Forward and Reload open a page as it was, on the rule's profile.
+        var stays = _isPopup || e.NavigationKind != CoreWebView2NavigationKind.NewDocument || e.IsRedirected || !e.IsUserInitiated || isForm || _staysFor.Contains(parsed.Host) ||
             (_pageHost != null && Site.Base(parsed.Host) == Site.Base(_pageHost));
 
         if (!isForm && settings.CleanTrackingLinks && LinkCleaner.Clean(uri) is { } cleaned && cleaned != uri)
@@ -699,7 +700,7 @@ public sealed class BrowserTab
             ShowOwn(sender, StartPage.NoHttpsHtml(http));
         }
         _lastLoadOk = e.IsSuccess;
-        if (e.IsSuccess) _staysFor.Clear();
+        if (e.IsSuccess && Site.HostOf(source) is { } opened && _staysFor.Contains(opened)) _staysFor.Clear();
         if (e.IsSuccess && !IsPrivate && _pageHost != null) PageVisited?.Invoke(this);
         if (BlockedOnPage > 0)
         {

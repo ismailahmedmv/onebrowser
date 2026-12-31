@@ -144,7 +144,7 @@ class TabManager(
         val url = tab.dangerWarning ?: return
         Uri.parse(url).host?.lowercase()?.let(tab.dangerAllowed::add)
         tab.dangerWarning = null
-        load(tab, url)
+        load(tab, url, stays = true)
     }
 
     fun leaveDangerousSite(tab: BrowserTab) {
@@ -186,7 +186,7 @@ class TabManager(
                 it.title = saved.title
                 it.pendingLoad = true
                 // Its rule or country is gone, or it was waiting already: the page would see the real address.
-                val gone = saved.waits || saved.ruleId != null || saved.countryId != null && network.profiles.profile(saved.countryId) == null
+                val gone = saved.waits || saved.ruleId != null || saved.countryId != null && it.countryId == null || saved.groupId != null && it.groupId == null
                 if (gone && !routeOf(it).usesProxy) waitForTap(it, null)
             }
         }
@@ -532,7 +532,7 @@ class TabManager(
         val host = tab.host ?: return
         settings.setShields(up, host, tab.isPrivate)
         (if (tab.isPrivate) privateTabs.toList() else tabs + privateTabs)
-            .filter { it.host?.let(Site::normalized) == Site.normalized(host) }
+            .filter { it.host?.let(Site::normalized) == Site.normalized(host) && (it === tab || !it.waitsForTap) }
             .forEach {
                 updatePageScripts(it, it.host)
                 reload(it)
@@ -1054,7 +1054,8 @@ class TabManager(
         // wouldn't use this tab's country, Tor or private cookies.
         val web = intent.data?.takeIf { it.scheme == "https" || it.scheme == "http" }
         if (web != null && (intent.`package` == null || mayUseProxy(tab, listOfNotNull(web.host)))) {
-            return load(tab, web.toString())
+            // A script can open such an address too, so the tab stays on its rule's profile.
+            return load(tab, web.toString(), stays = true)
         }
         intent.addCategory(Intent.CATEGORY_BROWSABLE)
         if (tab.isPrivate || mayUseProxy(tab)) askToOpenApp(tab, intent) else openApp(tab, intent)
@@ -1089,7 +1090,7 @@ class TabManager(
         }
         val fallback = intent.getStringExtra("browser_fallback_url")
         if (!opened && fallback != null && (fallback.startsWith("https://") || fallback.startsWith("http://"))) {
-            load(tab, fallback)
+            load(tab, fallback, stays = true)
         }
     }
 
@@ -1152,9 +1153,10 @@ class TabManager(
 
     private fun emptyResponse() = WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
 
-    /** Whether the last tap was on a link. */
-    private fun onLink(view: WebView): Boolean = view.hitTestResult.type.let {
-        it == WebView.HitTestResult.SRC_ANCHOR_TYPE || it == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
+    /** Whether the last tap was on a link, and on one to [target] if given. For a link on a picture Android doesn't say where it goes. */
+    private fun onLink(view: WebView, target: Uri? = null): Boolean = view.hitTestResult.let {
+        it.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE ||
+            it.type == WebView.HitTestResult.SRC_ANCHOR_TYPE && (target == null || it.extra == target.toString())
     }
 
     private inner class Client(private val tab: BrowserTab) : WebViewClient() {
@@ -1258,7 +1260,7 @@ class TabManager(
             // A pop-up stays, because it can talk to the page that opened it.
             // A gesture alone isn't the person leaving: a script has one too
             // for a while after any tap, as a sign-in or payment button does.
-            val stays = tab.openerId != null || request.isRedirect || !request.hasGesture() || !onLink(view) ||
+            val stays = tab.openerId != null || request.isRedirect || !request.hasGesture() || !onLink(view, uri) ||
                 uri.host?.let(Site::base) == tab.pageHost?.let(Site::base)
             if (ruleAfter(tab, uri.host, stays) != tab.ruleId) {
                 // Not now: this WebView is still in use, and it goes away.

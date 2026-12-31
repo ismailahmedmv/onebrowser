@@ -328,8 +328,11 @@ public sealed class NetworkStore
         SaveProfiles();
     }
 
-    /// <summary>These groups lost their profile, so they follow the default now. Before the engine hears of it.</summary>
-    public event Action<IReadOnlyList<string>>? GroupsLostProfile;
+    /// <summary>
+    /// A profile was deleted that these groups used, and with true also
+    /// everything that follows the default. The engine doesn't know yet.
+    /// </summary>
+    public event Action<IReadOnlyList<string>, bool>? ProfileDeleted;
 
     public void Delete(string id)
     {
@@ -338,10 +341,11 @@ public sealed class NetworkStore
         Prefs.Rules.RemoveAll(r => r.ProfileId == id);
         for (var i = 0; i < Prefs.Groups.Count; i++)
             if (Prefs.Groups[i].ProfileId == id) Prefs.Groups[i] = Prefs.Groups[i] with { ProfileId = null };
-        if (Prefs.DefaultProfileId == id) Prefs.DefaultProfileId = CountryProfile.DirectId;
+        var wasDefault = Prefs.DefaultProfileId == id;
+        if (wasDefault) Prefs.DefaultProfileId = CountryProfile.DirectId;
         SaveProfiles();
         SavePrefs();
-        if (lost.Count > 0) GroupsLostProfile?.Invoke(lost);
+        ProfileDeleted?.Invoke(lost, wasDefault);
     }
 
     public void AddGroup(TabGroup group)

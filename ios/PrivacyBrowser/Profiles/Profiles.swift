@@ -349,7 +349,11 @@ final class ProfileStore {
     }
 
     func setRule(site: String, profileID: String?) {
-        let site = Site.normalized(site.trimmingCharacters(in: .whitespacesAndNewlines))
+        // Also a whole address someone pasted.
+        var typed = site.trimmingCharacters(in: .whitespacesAndNewlines)
+        if typed.hasPrefix("*.") { typed.removeFirst(2) }
+        let host = URL(string: typed.contains("://") ? typed : "https://" + typed)?.host() ?? typed
+        let site = Site.normalized(host.hasSuffix(".") ? String(host.dropLast()) : host)
         guard !site.isEmpty else { return }
         rules.removeAll { $0.site == site }
         if let profileID { rules.append(SiteRule(site: site, profileId: profileID)) }
@@ -442,7 +446,7 @@ final class ProfileStore {
         }
         // Tor is always listed: while it's off its port is 0, and the engine
         // refuses what asks for it.
-        let profiles = torEnabled ? self.profiles : [.direct, .tor] + customProfiles
+        let profiles = torEnabled ? self.profiles : [BrowsingProfile.direct, .tor] + customProfiles
         // The engine has the Tor countries without being told.
         let ids = Set(profiles.map(\.id))
         let known = { (id: String) in ids.contains(id) || BrowsingProfile.torCountry(id: id) != nil }

@@ -63,8 +63,9 @@ internal static class NetworkDialog
                     {
                         try { store.Delete(p.Id); }
                         catch (IOException e) { result.Text = e.Message; return; }
-                        _ = net.ApplyAsync();
                         Fill();
+                        // The pages that used it are being taken away; until they're gone the engine keeps the old way.
+                        _ = Task.Delay(500).ContinueWith(_ => list.DispatcherQueue.TryEnqueue(() => _ = net.ApplyAsync()));
                     }));
                 row.Children.Add(result);
                 list.Children.Add(row);

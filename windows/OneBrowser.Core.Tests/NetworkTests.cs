@@ -44,9 +44,11 @@ public sealed class NetworkStoreTests
         store.AddGroup(g);
         store.AddGroup(TabGroup.New("Other"));
         IReadOnlyList<string> lost = [];
-        store.GroupsLostProfile += ids => lost = ids;
+        var wasDefault = false;
+        store.ProfileDeleted += (ids, d) => (lost, wasDefault) = (ids, d);
         store.Delete(p.Id);
         Assert.AreEqual(g.Id, lost.Single());
+        Assert.IsTrue(wasDefault);
         Assert.AreEqual(CountryProfile.DirectId, store.Prefs.DefaultProfileId);
         Assert.IsEmpty(store.Prefs.Rules);
         Assert.IsNull(store.Group(g.Id)!.ProfileId);

@@ -126,6 +126,10 @@ final class ProfileStoreTests: XCTestCase {
             XCTAssertEqual(store.ruleProfile(for: host)?.id, "tor", host)
         }
         XCTAssertNil(store.ruleProfile(for: "notbank.example"))
+        store.rules = []
+        store.setRule(site: " https://www.BBC.co.uk/news?x=1 ", profileID: "tor")
+        store.setRule(site: "*.zdf.de.", profileID: "tor")
+        XCTAssertEqual(store.rules.map(\.site), ["bbc.co.uk", "zdf.de"])
     }
 
     func testAClosedDNSServiceIsReplaced() {
