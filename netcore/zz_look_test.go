@@ -75,50 +75,6 @@ func TestLookSelf(t *testing.T) {
 	s.listMu.Unlock()
 	fmt.Println("SELF jobs", len(jobs))
 	socks := fmt.Sprintf("127.0.0.1:%d", TorSocksPort())
-	// resolve times a name lookup at the exit.
-	resolve := func(key, host string) time.Duration {
-		c, err := net.DialTimeout("tcp", socks, 5*time.Second)
-		if err != nil {
-			return -1
-		}
-		defer c.Close()
-		c.SetDeadline(time.Now().Add(20 * time.Second))
-		p := &placement{events: make(chan streamEvent, 16)}
-		s.mu.Lock()
-		s.waiting[c.LocalAddr().String()] = p
-		s.mu.Unlock()
-		user := countryUser + key
-		c.Write([]byte{5, 1, 2})
-		b := make([]byte, 64)
-		io.ReadFull(c, b[:2])
-		c.Write(append(append([]byte{1, byte(len(user))}, user...), 1, 'x'))
-		io.ReadFull(c, b[:2])
-		c.Write(append(append([]byte{5, 0xf0, 0, 3, byte(len(host))}, host...), 0, 0))
-		var start time.Time
-		done := make(chan bool, 1)
-		go func() {
-			for e := range p.events {
-				if e.status == "NEWRESOLVE" || e.status == "NEW" {
-					s.mu.Lock()
-					cur := s.current[key]
-					s.mu.Unlock()
-					if cur == nil {
-						c.Close()
-						return
-					}
-					start = time.Now()
-					s.ctrl.command("ATTACHSTREAM " + e.stream + " " + cur.id)
-					done <- true
-					return
-				}
-			}
-		}()
-		if _, err := io.ReadFull(c, b[:4]); err != nil || b[1] != 0 {
-			return -1
-		}
-		<-done
-		return time.Since(start)
-	}
 	work := make(chan job)
 	var wg sync.WaitGroup
 	for range 10 {
@@ -133,7 +89,8 @@ func TestLookSelf(t *testing.T) {
 					req.Header.Set("User-Agent", "curl/8.5.0")
 					res, err := cl.Do(req)
 					if err != nil {
-						return "err"
+						e := err.Error()
+						return "err:" + strings.ReplaceAll(e[max(0, len(e)-60):], " ", "_")
 					}
 					defer res.Body.Close()
 					b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<15))
@@ -145,8 +102,8 @@ func TestLookSelf(t *testing.T) {
 				start := time.Now()
 				colo := one("https://www.cloudflare.com/cdn-cgi/trace", `colo=(\w+)`)
 				first := time.Since(start)
-				if colo == "err" {
-					fmt.Printf("SELF %s %s share=%d NOANSWER\n", j.code, j.r.ip, j.r.bandwidth)
+				if strings.HasPrefix(colo, "err") {
+					fmt.Printf("SELF %s %s share=%d NOANSWER %s\n", j.code, j.r.ip, j.r.bandwidth, colo)
 					continue
 				}
 				// Round trips on an open connection, and to the exit alone.
@@ -165,11 +122,6 @@ func TestLookSelf(t *testing.T) {
 						http1 = min(http1, time.Since(from))
 					}
 					raw.Close()
-				}
-				for range 4 {
-					if d := resolve(key, "www.cloudflare.com"); d > 0 {
-						name = min(name, d)
-					}
 				}
 				fmt.Printf("SELF %s %s known=%s colo=%s first=%dms http=%d name=%d diff=%d ipinfo=%s ipwho=%s ipapi=%s ipapico=%s geojs=%s\n", j.code, j.r.ip, exitDoubtsOld[j.r.ip+" "+j.code], colo,
 					first.Milliseconds(), http1.Milliseconds(), name.Milliseconds(), (http1 - name).Milliseconds(),
