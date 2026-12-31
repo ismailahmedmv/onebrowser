@@ -157,6 +157,12 @@ final class TunnelUITests: XCTestCase {
     private func addProfile(_ exit: Exit, test: Bool) {
         scrollTo(app.buttons["Add Profile"])
         tap(app.buttons["Add Profile"], "Add Profile")
+        if !app.buttons["Paste a Link"].waitForExistence(timeout: 5) {
+            // With a long list the button can lie at the very edge of the
+            // screen, where a tap doesn't open its menu.
+            app.swipeUp(velocity: .slow)
+            tap(app.buttons["Add Profile"], "Add Profile")
+        }
         tap(app.buttons["Paste a Link"], "Paste a Link")
         let editor = app.textViews["Links"]
         guard tap(editor, "The field for links") else { return }
