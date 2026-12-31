@@ -11,12 +11,17 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: New version, such as 0.3.0
+        description: Version, such as 0.3.0. The same as last time makes its next build
         required: true
       play:
         description: Send it to Google Play's testers too
         type: boolean
         default: true
+      only:
+        description: Which app to send
+        type: choice
+        options: [all, TestFlight, Android, Windows]
+        default: all
       dry_run:
         description: Only say what would happen
         type: boolean
@@ -54,11 +59,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
           PLAY: ${{ inputs.play }}
+          ONLY: ${{ inputs.only }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           options=(--here)
           [[ $PLAY == true ]] || options+=(--no-play)
+          [[ $ONLY == all ]] || options+=(--only "$ONLY")
           [[ $DRY_RUN != true ]] || options+=(--dry-run)
           python3 tools/release/release.py "${options[@]}" -- "$VERSION"

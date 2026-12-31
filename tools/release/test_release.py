@@ -59,6 +59,9 @@ class Fake:
     def jobs(self, number):
         return self.waiting_jobs
 
+    def file(self, path, commit):
+        return self.files[commit]
+
     def continue_run(self, number):
         run = self.all[number]
         self.log.append(f"continue {run['workflow']}")
@@ -85,21 +88,76 @@ class Versions(unittest.TestCase):
             for name, *_ in release.PLACES:
                 (root / name).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy(release.ROOT / name, root / name)
-            self.assertEqual(len(release.set_version(root, "7.8.9")), len(release.PLACES))
-            self.assertEqual(release.current_version(root), "7.8.9")
-            self.assertEqual(release.set_version(root, "7.8.9"), [])
-            self.assertIn(' Version="8.8.9.0"', (root / "windows/OneBrowser/Package.appxmanifest").read_text())
+            self.assertEqual(len(release.set_version(root, "7.8.9", 12)), len({name for name, *_ in release.PLACES}))
+            self.assertEqual(release.current_version(root), ("7.8.9", 12))
+            self.assertEqual(release.set_version(root, "7.8.9", 12), [])
+            self.assertIn("<Version>7.8.9.12</Version>", (root / "windows/Directory.Build.props").read_text())
+            self.assertIn(' Version="8.8.912.0"', (root / "windows/OneBrowser/Package.appxmanifest").read_text())
             self.assertIn('MinVersion="10.0.17763.0"', (root / "windows/OneBrowser/Package.appxmanifest").read_text())
 
     def test_windows_goes_up_with_it(self):
-        self.assertLess(release.number(release.windows_version("0.9.9")), release.number(release.windows_version("1.0.0")))
+        rising = [release.number(release.windows_version(*pair)) for pair in
+                  (("0.3.0", 1), ("0.3.0", 2), ("0.3.0", 99), ("0.3.1", 1), ("0.9.600", 99), ("1.0.0", 1))]
+        self.assertEqual(rising, sorted(set(rising)))
+        self.assertLessEqual(max(part for one in rising for part in one), 65535)
 
     def test_which_versions_are_refused(self):
-        release.check_version("0.2.0", "0.2.0", [])
-        release.check_version("0.10.0", "0.9.0", ["v0.9.0"])
+        release.check_version("0.3.0", "0.2.0")
+        release.check_version("0.3.0", "0.3.0")
+        release.check_version("0.10.0", "0.9.0")
         for version in ("0.3", "v0.3.0", "0.03.0", "0.3.0\n", "0.3.0-beta", "$(id)", "0.1.9", "0.2.0"):
             with self.assertRaises(release.Stop, msg=version):
-                release.check_version(version, "0.2.0", ["v0.2.0"])
+                release.check_version(version, "0.2.0")
+        with self.assertRaises(release.Stop):
+            release.check_version("0.3.0", "0.4.0")
+
+
+class Builds(unittest.TestCase):
+    """Version 0.3.0 (1) was written in commit "one"; "abc" is main now."""
+
+    def build(self, fake, version="0.3.0", since=("one", "abc")):
+        return release.next_build(fake, version, ("0.3.0", 1), "abc", list(since))
+
+    def sent(self, sha, conclusion, workflow="testflight.yml", name="Sign and upload (iPhone and iPad)"):
+        return Fake({}, earlier=[made(1, workflow, "completed", "failure", sha)],
+                    waiting_jobs=[{**job("success"), "name": "Build"}, {**job(conclusion), "name": name}])
+
+    def test_a_new_version_starts_at_one(self):
+        self.assertEqual(self.build(self.sent("one", "success"), "0.4.0"), 1)
+
+    def test_the_next_build_after_one_was_sent(self):
+        self.assertEqual(self.build(self.sent("one", "success")), 2)
+        self.assertEqual(self.build(self.sent("one", "success", "play-testing.yml", "Sign and upload")), 2)
+        # Apple may have taken it all the same.
+        self.assertEqual(self.build(self.sent("one", "failure")), 2)
+
+    def test_no_gap_if_nothing_was_sent(self):
+        self.assertEqual(self.build(Fake({})), 1)
+        self.assertEqual(self.build(self.sent("one", "skipped")), 1)
+        self.assertEqual(self.build(self.sent("before", "success")), 1)
+
+    def test_the_same_commit_is_the_same_build(self):
+        self.assertEqual(self.build(self.sent("abc", "success")), 1)
+
+    def test_one_on_its_way_counts(self):
+        self.assertEqual(self.build(Fake({}, earlier=[made(1, "testflight.yml", "in_progress", None, "one")])), 2)
+
+    def test_testflight_alone_stops_at_a_used_number(self):
+        fake = self.sent("one", "success")
+        text = 'MARKETING_VERSION: "0.3.0"\nONEBROWSER_BUILD: "%s"\n'
+        fake.files = {"one": text % 1}
+        with self.assertRaises(release.Stop):
+            release.check_number(fake, 9, ("0.3.0", 1))
+        release.check_number(fake, 9, ("0.3.0", 2))
+        release.check_number(fake, 9, ("0.4.0", 1))
+        release.check_number(fake, 1, ("0.3.0", 1))  # itself, repeated
+        fake.files = {"one": 'MARKETING_VERSION: "0.3.0"\n'}  # from before
+        release.check_number(fake, 9, ("0.3.0", 1))
+        with self.assertRaises(release.Stop):
+            release.check_number(fake, 9, ("0.2.0", 3))
+        # The Mac's number never repeats, so its uploads don't count.
+        mac = self.sent("one", "success", name="Sign and upload (Mac)")
+        release.check_number(mac, 9, ("0.3.0", 1))
 
 
 class Steps(unittest.TestCase):
@@ -165,7 +223,7 @@ class Steps(unittest.TestCase):
         fake = Fake({"testflight.yml": ["failure"], "android.yml": ["success"], "windows.yml": ["success"]})
         ended = []
         doing = release.Release(fake, "abc", time.time() + 60, ended.append)
-        runs = doing.build(release.phones(fake, False)[0])
+        runs = doing.build(release.phones(fake, False)[0], release.OTHERS)
         self.assertEqual({name: run["conclusion"] for name, run in runs.items()},
                          {"TestFlight": "failure", "Android": "success", "Windows": "success"})
         self.assertEqual(fake.log, ["start testflight.yml", "start android.yml", "start windows.yml"])
@@ -190,11 +248,11 @@ class Steps(unittest.TestCase):
 class Reports(unittest.TestCase):
     def test_it_says_what_did_not_pass(self):
         runs = {"Checks": made(1, "a", "completed", "success"), "Windows": made(2, "b", "completed", "failure")}
-        text = release.report("0.3.0", runs, ["A note"], ["A change"])
+        text = release.report("0.3.0", 1, runs, ["A note"], ["A change"])
         self.assertIn("not finished", text)
         self.assertIn("- Windows: [failure](https://example.com/2)", text)
         runs.pop("Windows")
-        self.assertIn("ready for testers", release.report("0.3.0", runs, [], []))
+        self.assertIn("ready for testers", release.report("0.3.0", 1, runs, [], []))
 
 
 if __name__ == "__main__":

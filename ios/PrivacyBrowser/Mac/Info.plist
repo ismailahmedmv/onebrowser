@@ -16,6 +16,9 @@
 	     change: MAINTENANCE.md, "TestFlight". -->
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<!-- What Settings shows after the version. On the Mac, CFBundleVersion is another number. -->
+	<key>OneBrowserBuild</key>
+	<string>$(ONEBROWSER_BUILD)</string>
 	<!-- Web links, for people who make One Browser their default browser. -->
 	<key>CFBundleURLTypes</key>
 	<array>

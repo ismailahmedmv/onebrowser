@@ -3,6 +3,10 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// The build of this version, from 1, which the app shows. tools/release/release.py
+// writes it, and versionName below.
+val shortBuild = 3
+
 android {
     namespace = "app.privacybrowser"
     // 37.2, because the Tor library asks for it.
@@ -19,6 +23,7 @@ android {
         // Play set their own, from 101 (.github/workflows/android.yml).
         versionCode = System.getenv("ONEBROWSER_VERSION_CODE")?.toInt() ?: 2
         versionName = "0.2.0"
+        buildConfigField("int", "SHORT_BUILD", "$shortBuild")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // What onecore.aar has (tools/build_netcore.sh). Without this, a 32-bit Intel
         // phone would get an app whose network engine is missing.

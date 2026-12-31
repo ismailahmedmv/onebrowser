@@ -169,6 +169,8 @@ final class InfoPlistTests: XCTestCase {
         XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String, "One Browser")
         XCTAssertNotNil(Bundle.main.object(forInfoDictionaryKey: "NSCameraUsageDescription"))
         XCTAssertNotNil(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString"))
+        let build = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "OneBrowserBuild") as? String)
+        XCTAssertNotNil(Int(build), "Settings shows it: \(build)")
     }
 }
 

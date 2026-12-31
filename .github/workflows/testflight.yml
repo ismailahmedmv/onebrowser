@@ -33,6 +33,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: read
+      contents: read
     env:
       GH_TOKEN: ${{ github.token }}
       ENVIRONMENT: repos/${{ github.repository }}/environments/testflight
@@ -45,6 +46,10 @@ jobs:
             stop "The environment testflight isn't limited to main."
           [[ $(gh api "$ENVIRONMENT/deployment-branch-policies" --jq '[.branch_policies[].name] | join(" ")') == main ]] ||
             stop "The environment testflight isn't limited to main."
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Is the build number new?
+        if: inputs.app != 'Mac'
+        run: python3 tools/release/release.py --check-number "$GITHUB_RUN_ID"
 
   phones:
     name: Build and test

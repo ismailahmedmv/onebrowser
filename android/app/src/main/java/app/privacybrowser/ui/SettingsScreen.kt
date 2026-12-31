@@ -167,7 +167,7 @@ fun SettingsScreen(manager: TabManager, onBack: () -> Unit, onOpenNetwork: () ->
             SectionTitle("About")
             ListItem(
                 headlineContent = { Text("Version") },
-                supportingContent = { Text("${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})") },
+                supportingContent = { Text("${BuildConfig.VERSION_NAME} (${BuildConfig.SHORT_BUILD})") },
             )
             ListItem(
                 headlineContent = { Text("Privacy policy") },
