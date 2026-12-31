@@ -102,11 +102,6 @@ func TorExitCountriesJSON() (string, error) {
 	for code, relays := range exits.byCountry {
 		list = append(list, country{code, len(relays) + len(exits.unsure[code])})
 	}
-	for code, relays := range exits.unsure {
-		if len(exits.byCountry[code]) == 0 {
-			list = append(list, country{code, len(relays)})
-		}
-	}
 	sort.Slice(list, func(i, j int) bool {
 		if list[i].Exits != list[j].Exits {
 			return list[i].Exits > list[j].Exits
@@ -896,8 +891,8 @@ type exitList struct {
 	made      time.Time
 	all       map[string]*torRelay
 	byCountry map[string][]*torRelay
-	unsure    map[string][]*torRelay // perhaps in this country, for when it has no others
-	lacking   map[string]time.Time // since when a country waits for descriptions
+	unsure    map[string][]*torRelay // perhaps in the country, for when those fail
+	lacking   map[string]time.Time   // since when a country waits for descriptions
 }
 
 //go:embed exit_countries.txt
@@ -959,6 +954,12 @@ func (s *exitSession) exits() (*exitList, error) {
 					list.unsure[code] = append(list.unsure[code], byIP[ip]...)
 				}
 			}
+		}
+	}
+	for code, relays := range list.unsure {
+		if len(list.byCountry[code]) == 0 {
+			list.byCountry[code] = relays
+			delete(list.unsure, code)
 		}
 	}
 	s.list = list
