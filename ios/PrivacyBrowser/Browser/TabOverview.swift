@@ -80,6 +80,25 @@ struct TabOverview: View {
                         .labelStyle(.titleAndIcon)
                         .accessibilityLabel("New Tab Group")
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showNewGroup = true } label: {
+                        Label("GrpA", systemImage: "plus.square.on.square").accessibilityLabel("Try A")
+                    }.labelStyle(.titleAndIcon)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showNewGroup = true } label: {
+                        Label { Text("GrpB").accessibilityLabel("Try B") } icon: { Image(systemName: "plus.square.on.square") }
+                    }.labelStyle(.titleAndIcon)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showNewGroup = true } label: {
+                        HStack { Image(systemName: "plus.square.on.square"); Text("GrpC") }
+                    }.accessibilityLabel("Try C")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showNewGroup = true } label: { Text("GrpD").accessibilityLabel("Try D") }
+                        .accessibilityLabel("Try D")
+                }
                 ToolbarItemGroup(placement: .bottomBar) {
                     Button("Close All", role: .destructive) { confirmCloseAll = true }
                         .disabled(visibleTabs.isEmpty)
