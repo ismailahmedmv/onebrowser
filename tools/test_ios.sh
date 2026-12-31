@@ -6,6 +6,8 @@
 # More values run only those tests, for example:
 #   tools/test_ios.sh iPhone PrivacyBrowserTests    the unit tests
 #   tools/test_ios.sh iPhone PrivacyBrowserUITests/AccessibilityAuditTests/testShields
+# SPEC=device-test.yml tests the copy for real iPhones, with the tests in
+# ios/DeviceTests, and REPORT=folder keeps their notes and pictures.
 # Needs the engine (tools/build_netcore.sh ios) and xcodegen. Build outputs go
 # to a temporary folder that is deleted at the end.
 set -euo pipefail
@@ -14,7 +16,7 @@ WANT=${1:-iPhone}
 ONLY=()
 for test in "${@:2}"; do ONLY+=("-only-testing:$test"); done
 
-(cd ios && xcodegen generate --quiet)
+(cd ios && xcodegen generate --quiet --spec "${SPEC:-project.yml}")
 
 # The last match in the newest iOS version Xcode has.
 SIMULATOR=$(xcrun simctl list devices available -j | python3 -c '
@@ -49,4 +51,5 @@ RESULT=0
 xcodebuild test-without-building "${FLAGS[@]}" \
   -resultBundlePath "$DERIVED/tests.xcresult" ${ONLY[@]+"${ONLY[@]}"} || RESULT=$?
 [[ ! -d $DERIVED/tests.xcresult ]] || tools/test_failures.sh "$DERIVED/tests.xcresult" || true
+[[ -z ${REPORT:-} || ! -d $DERIVED/tests.xcresult ]] || python3 -I tools/device_test_report.py "$DERIVED/tests.xcresult" "$REPORT" || true
 exit "$RESULT"
