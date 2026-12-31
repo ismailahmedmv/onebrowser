@@ -58,10 +58,29 @@ final class AppNetwork {
         keepBridgesFresh()
     }
 
+    /// True while the engine keeps its old settings (`hold`).
+    @ObservationIgnored private(set) var isHeld = false
+    @ObservationIgnored private var rebuildAfterHold = false
+
+    /// Keeps the engine on its old settings for a moment, whoever asks for the
+    /// new ones, and then calls `change`: once, also for calls in between.
+    func hold(rebuildAll: Bool, then change: @escaping @MainActor (_ rebuildAll: Bool) -> Void) {
+        rebuildAfterHold = rebuildAfterHold || rebuildAll
+        guard !isHeld else { return }
+        isHeld = true
+        Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            isHeld = false
+            let rebuildAll = rebuildAfterHold
+            rebuildAfterHold = false
+            change(rebuildAll)
+        }
+    }
+
     private func applyEngine() {
         if profiles.unreadable {
             engine.refuse(ProfileStore.unreadableMessage)
-        } else {
+        } else if !isHeld {
             engine.apply(profiles, torSocksPort: tor.socksPort)
         }
     }

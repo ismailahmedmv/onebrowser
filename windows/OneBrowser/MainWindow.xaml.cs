@@ -33,7 +33,7 @@ public sealed partial class MainWindow : Window
         {
             // At once: the engine sends these tabs through the new default next.
             var store = services.Network.Store;
-            foreach (var tab in _tabs.Values.Where(t => t.RuleId == null).ToList())
+            foreach (var tab in _tabs.Values.ToList())
                 if (store.Group(tab.GroupId) is { } group ? groups.Contains(group.Id) || (wasDefault && group.ProfileId == null) : wasDefault && tab.CountryId == null)
                     tab.StopLostPage();
         };

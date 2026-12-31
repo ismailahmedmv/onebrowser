@@ -123,7 +123,8 @@ final class TabStore {
         let group = network.profiles.group(id: groupID)
         // While the saved servers can't be read, a group's tab keeps the one it
         // is meant for, so it asks first if the person goes on without them.
-        let kept = network.profiles.unreadable ? group?.profileID : nil
+        let kept = network.profiles.unreadable && group != nil
+            ? profileID ?? group?.profileID ?? network.profiles.defaultProfileID : nil
         let profile = kept ?? group.map { network.profiles.profile(for: $0).id } ?? profileID ?? network.profiles.newTabProfileID
         let tab = BrowserTab(
             isPrivate: isPrivate && group == nil, groupID: group?.id, profileID: profile,
@@ -472,17 +473,14 @@ final class TabStore {
                 tab.loseProfile(tab.profileID, movingTo: group.map { network.profiles.profile(for: $0).id } ?? network.profiles.defaultProfile.id)
             }
         }
-        guard livePages else { return followNetworkChange(network, rebuildAll: rebuildAll) }
+        guard livePages || network.isHeld else { return followNetworkChange(rebuildAll: rebuildAll) }
         // The screen lets go of an old page a moment later. The engine still
         // has the old settings until then: with the new ones, a group's page
         // would go on through the default.
-        Task { [network] in
-            try? await Task.sleep(for: .milliseconds(500))
-            followNetworkChange(network, rebuildAll: rebuildAll)
-        }
+        network.hold(rebuildAll: rebuildAll) { self.followNetworkChange(rebuildAll: $0) }
     }
 
-    private func followNetworkChange(_ network: AppNetwork, rebuildAll: Bool) {
+    private func followNetworkChange(rebuildAll: Bool) {
         network.apply()
         for tab in everyTab {
             // Until the saved servers can be read, the tab keeps its choice

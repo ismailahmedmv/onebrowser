@@ -401,7 +401,8 @@ public sealed class BrowserTab
     public void StopLostPage()
     {
         ForgetLeft();
-        if (_core != null && _pageHost != null)
+        // On a site rule's profile the open page is safe, unlike those before it.
+        if (RuleId == null && _core != null && _pageHost != null)
             ShowOwn(_core, StartPage.MessageHtml("This tab's country profile was deleted", "This tab follows the default for new tabs now. Go back to open the page that way."));
     }
 

@@ -592,6 +592,31 @@ final class TabStoreTests: XCTestCase {
         }
     }
 
+    /// A group's old page may still run when its server is deleted, so the
+    /// engine gets the new settings a moment later, whoever else asks.
+    func testTheEngineWaitsForAGroupsOldPage() async throws {
+        let store = makeStore()
+        let uk = BrowsingProfile(name: "UK", kind: .socks5, host: "uk.example", port: 1080)
+        store.network.profiles.add([uk])
+        store.network.profiles.defaultProfileID = uk.id
+        store.applyNetworkChange()
+        store.createGroup(name: "Follows the default", colour: .teal, profileID: nil)
+        let tab = try XCTUnwrap(store.selected)
+        tab.load(URL(string: "https://example.com/")!)
+        XCTAssertTrue(tab.hasPage)
+        store.network.profiles.delete(id: uk.id)
+        store.applyNetworkChange()
+        XCTAssertTrue(store.network.isHeld)
+        // The changed default asks again right after.
+        store.applyNetworkChange()
+        store.network.apply()
+        XCTAssertTrue(store.network.isHeld)
+        XCTAssertTrue(tab.lostProfile)
+        for _ in 0..<50 where store.network.isHeld { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertFalse(store.network.isHeld)
+        XCTAssertTrue(tab.lostProfile, "still waits for the person")
+    }
+
     /// With Tor off, a tab or group on Tor stays there and opens nothing.
     func testTorTabsStayOnTorWhileItsOff() {
         let store = makeStore()
@@ -933,10 +958,24 @@ final class TabStoreTests: XCTestCase {
         let defaults = freshDefaults()
         defaults.set("uk", forKey: "defaultProfileID")
         let profiles = ProfileStore(defaults: defaults, keychain: keychain)
+        let own = TabGroup(name: "Its own server", profileID: "nl"), following = TabGroup(name: "Follows the default")
+        profiles.groups = [own, following]
+        let network = AppNetwork(profiles: profiles)
+        let session = FileManager.default.temporaryDirectory.appending(path: "tabs-\(UUID().uuidString).plist")
+        let store = TabStore(settings: AppSettings(defaults: freshDefaults()), blocker: ContentBlocker(), network: network, sessionURL: session)
+        let tabs = [own, following].map { group in
+            let tab = store.newTab(groupID: group.id)
+            tab.restore(from: SavedTab(url: URL(string: "https://example.com/")!, title: "", profileID: tab.profileID, groupID: group.id))
+            return tab
+        }
+        XCTAssertEqual(tabs.map(\.profileID), ["nl", "uk"])
+
         profiles.startOver()
         XCTAssertFalse(profiles.unreadable)
         XCTAssertEqual(profiles.defaultProfileID, "direct")
         XCTAssertEqual(keychain.load(), [])
+        store.applyNetworkChange(rebuildAll: true)
+        XCTAssertTrue(tabs.allSatisfy(\.lostProfile), "no page opens directly by itself")
     }
 
     /// Puts something in the Keychain the way ProfileKeychain does.
