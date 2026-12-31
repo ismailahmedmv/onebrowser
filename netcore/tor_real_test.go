@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -29,7 +30,7 @@ func TestRealTorCountries(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The apps' own country file, which exit_countries.txt is made for.
-	geoip := "../android/app/src/main/assets/tor"
+	geoip, _ := filepath.Abs("../android/app/src/main/assets/tor") // Tor runs in another folder
 	if _, err := os.Stat(geoip + "/geoip"); err != nil {
 		t.Fatal("run tools/fetch_tor_assets.sh --geoip first")
 	}
