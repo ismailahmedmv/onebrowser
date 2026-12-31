@@ -287,6 +287,9 @@ same small job:
      `tools/build.sh lists`.
    - Tor bridges and country files: `tools/fetch_tor_assets.sh`. The country
      files come from the Tor version in `tools/tor-windows.lock`.
+   - Tor exits that aren't in the country Tor's file says: Actions > Tor exit
+     countries, then commit the file it keeps as `netcore/exit_countries.txt`.
+     Exits come and go, so this is worth doing before every release.
    - Windows: see "Once a year" in `windows/README.md`.
    - Then `python3 tools/build_licenses.py`, and commit the new licence list.
      Apart from Go modules, libraries are listed by hand in

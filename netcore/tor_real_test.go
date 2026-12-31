@@ -28,8 +28,13 @@ func TestRealTorCountries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The apps' own country file, which exit_countries.txt is made for.
+	geoip := "../android/app/src/main/assets/tor"
+	if _, err := os.Stat(geoip + "/geoip"); err != nil {
+		t.Fatal("run tools/fetch_tor_assets.sh --geoip first")
+	}
 	// As in the apps after someone chose an exit country for all of Tor.
-	if err := StartTor(torPath, t.TempDir(), "/usr/share/tor", "ExitNodes {nl}\nStrictNodes 1"); err != nil {
+	if err := StartTor(torPath, t.TempDir(), geoip, "ExitNodes {nl}\nStrictNodes 1"); err != nil {
 		t.Fatal(err)
 	}
 	defer StopTor()
@@ -133,6 +138,25 @@ func TestRealTorCountries(t *testing.T) {
 		}
 		return ip, err
 	}
+	// Hong Kong had exits that really were in the United States.
+	hongKong := map[string]bool{}
+	for range 6 {
+		ip, err := visit("tor-hk")
+		if err != nil {
+			t.Errorf("tor-hk: %v", err)
+			continue
+		}
+		hongKong[ip] = true
+		if exitDoubts[ip+" hk"] == "wrong" {
+			t.Errorf("tor-hk left from %s, which isn't there", ip)
+		}
+		s, err := torExits.get(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.retire("tor-hk", nil)
+	}
+	t.Logf("tor-hk: %v", hongKong)
 	var all sync.WaitGroup
 	for _, id := range []string{"tor-de", "tor-se", "tor-nl", "tor-us", "tor"} {
 		all.Go(func() {

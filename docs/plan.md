@@ -123,7 +123,8 @@ Take a line out when someone has tried it, and say here if it failed.
   once (`netcore/tor_countries.go`): the engine builds those circuits itself on
   Tor's control port, with Tor's own first two relays, and closes any connection
   that isn't on a circuit ending in that country. No exit there means the page
-  doesn't open. The country is where Tor's country file puts the exit's address;
+  doesn't open. The country is where Tor's country file puts the exit's address,
+  except where `netcore/exit_countries.txt` says that's wrong;
   a few exits send traffic out from another one, as with Tor's own setting. The
   exit country in Settings goes the same way, because Tor itself keeps using some
   circuits of the country before after its `ExitNodes` changes (seen on the real

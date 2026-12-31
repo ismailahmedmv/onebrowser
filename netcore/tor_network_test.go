@@ -2,7 +2,9 @@ package onecore
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -583,6 +585,74 @@ func TestPolicyAllows(t *testing.T) {
 	} {
 		if got := policyAllows(c.policy, c.port); got != c.want {
 			t.Errorf("%q %s = %v", c.policy, c.port, got)
+		}
+	}
+}
+
+// An exit that isn't where Tor's file says is never used for that country, and
+// a doubtful one only when there's nothing better.
+func TestExitsInAnotherCountry(t *testing.T) {
+	old := exitDoubts
+	defer func() { exitDoubts = old }()
+	exitDoubts = parseExitDoubts("# a comment line\n192.0.2.1 hk wrong\n192.0.2.2 hk unsure\n192.0.2.4 lu unsure\n192.0.2.5 vg wrong\n192.0.2.3 us wrong\n")
+	countries := map[string]string{"192.0.2.1": "hk", "192.0.2.2": "hk", "192.0.2.3": "hk", "192.0.2.4": "lu", "192.0.2.5": "vg"}
+	client, server := net.Pipe()
+	defer server.Close()
+	go func() {
+		r := bufio.NewReader(server)
+		for {
+			line, err := r.ReadString('\n')
+			if err != nil {
+				return
+			}
+			line = strings.TrimSpace(line)
+			if line == "GETINFO ns/all" {
+				fmt.Fprint(server, "250+ns/all=\r\n")
+				for i := 1; i <= 5; i++ {
+					id := base64.RawStdEncoding.EncodeToString(bytes.Repeat([]byte{byte(i)}, 20))
+					fmt.Fprintf(server, "r e%d %s x 2026-12-31 00:00:00 192.0.2.%d 443 0\r\ns Exit Fast Running Valid\r\nw Bandwidth=1\r\n", i, id, i)
+				}
+				fmt.Fprint(server, ".\r\n250 OK\r\n")
+				continue
+			}
+			for _, key := range strings.Fields(line)[1:] {
+				fmt.Fprintf(server, "250-%s=%s\r\n", key, countries[strings.TrimPrefix(key, "ip-to-country/")])
+			}
+			fmt.Fprint(server, "250 OK\r\n")
+		}
+	}()
+	s := &exitSession{done: make(chan struct{})}
+	s.ctrl = newTorControl(client, nil, func(string) {}, nil)
+	defer s.ctrl.close()
+	list, err := s.exits()
+	if err != nil {
+		t.Fatal(err)
+	}
+	show := func(m map[string][]*torRelay) string {
+		out := map[string][]string{}
+		for code, relays := range m {
+			for _, r := range relays {
+				out[code] = append(out[code], r.ip)
+			}
+		}
+		return fmt.Sprint(out)
+	}
+	if got := show(list.byCountry); got != "map[hk:[192.0.2.3] lu:[192.0.2.4]]" {
+		t.Errorf("used: %s", got)
+	}
+	if got := show(list.unsure); got != "map[hk:[192.0.2.2]]" {
+		t.Errorf("only when those fail: %s", got)
+	}
+}
+
+func TestExitCountriesFile(t *testing.T) {
+	if len(exitDoubts) < 50 {
+		t.Fatalf("only %d exits in exit_countries.txt", len(exitDoubts))
+	}
+	for key, doubt := range exitDoubts {
+		ip, country, _ := strings.Cut(key, " ")
+		if net.ParseIP(ip) == nil || !isCountryCode(country) || country != strings.ToLower(country) || doubt != "wrong" && doubt != "unsure" {
+			t.Errorf("%s %s", key, doubt)
 		}
 	}
 }
