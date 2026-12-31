@@ -5,9 +5,9 @@
 
 GEOIP is Tor's country file (tools/fetch_tor_assets.sh --geoip). Tor goes by it
 alone, and for some exits it's wrong: in December 2026 almost half of what left
-from "Hong Kong" really left from the United States. The network engine never
-uses an exit marked "wrong" for that country, and one marked "unsure" only when
-the country has nothing better.
+from "Hong Kong" really left from the United States. The network engine asks
+about each exit itself (netcore/exit_check.go); this list saves it the known
+wrong ones, and helps when nobody answers.
 
 wrong:   it answers faster than light in a cable could come from there, or both
          other sources name another country.
@@ -46,10 +46,11 @@ ua 50 28|uy -35 -56|uz 41 69|vn 16 107|za -30 26"""
 PLACES = {p.split()[0]: tuple(map(float, p.split()[1:])) for p in re.split(r"[|\n]", PLACES)}
 
 HEADER = """# Tor exits that aren't where Tor's country file says: address, the country it
-# says, and "wrong" or "unsure". Made by tools/tor_exit_countries.py on {date}
-# from {count} exits; don't change it by hand. Uses server-country of
-# github.com/sapics/ip-location-db (public domain) and IP Geolocation by DB-IP
-# (https://db-ip.com, CC BY 4.0).
+# says, and "wrong" or "unsure".
+# Made on {date} by tools/tor_exit_countries.py from {count} exits; don't
+# change it by hand. After 180 days the engine no longer goes by it. Uses
+# server-country of github.com/sapics/ip-location-db (public domain) and IP
+# Geolocation by DB-IP (https://db-ip.com, CC BY 4.0).
 """
 
 

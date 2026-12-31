@@ -207,3 +207,102 @@ func TestRealTorCountries(t *testing.T) {
 		t.Errorf("Antarctica has no exit, but the page opened from %s", ip)
 	}
 }
+
+// TestRealTorEveryCountry opens a page from every country that Tor has now, and
+// asks from outside Tor which country sites see for the address.
+func TestRealTorEveryCountry(t *testing.T) {
+	if os.Getenv("ONECORE_REAL_TOR") == "" {
+		t.Skip("set ONECORE_REAL_TOR=1 to use the real Tor network")
+	}
+	torPath, err := exec.LookPath("tor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	geoip, _ := filepath.Abs("../android/app/src/main/assets/tor")
+	if err := StartTor(torPath, t.TempDir(), geoip, ""); err != nil {
+		t.Fatal(err)
+	}
+	defer StopTor()
+	waitForTor(t, 4*time.Minute, "Tor to connect", func() bool { return strings.Contains(TorStatusJSON(), `"progress":100`) })
+	e, err := newEngine(&Config{Token: strings.Repeat("t", 32), TorSocksPort: TorSocksPort()}, nil, func(string) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.close()
+	text, err := TorExitCountriesJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var countries []struct {
+		Code  string
+		Exits int
+	}
+	if err := json.Unmarshal([]byte(text), &countries); err != nil {
+		t.Fatal(err)
+	}
+	get := func(client *http.Client, url string) string {
+		res, err := client.Get(url)
+		if err != nil {
+			return ""
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(io.LimitReader(res.Body, 200))
+		if res.StatusCode != http.StatusOK {
+			return ""
+		}
+		return strings.TrimSpace(string(b))
+	}
+	direct := &http.Client{Timeout: 15 * time.Second}
+	var mu sync.Mutex
+	right, opened, wrong := 0, 0, 0
+	work := make(chan string)
+	var all sync.WaitGroup
+	for range 5 {
+		all.Go(func() {
+			for code := range work {
+				through := &http.Client{Timeout: 100 * time.Second, Transport: &http.Transport{
+					DisableKeepAlives: true,
+					TLSClientConfig:   &tls.Config{MinVersion: tls.VersionTLS12},
+					DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
+						return e.dial(ctx, "tor-"+code, addr)
+					},
+				}}
+				from := time.Now()
+				ip := get(through, "https://api.ipify.org")
+				if ip == "" {
+					ip = get(through, "https://api.ipify.org")
+				}
+				took := time.Since(from).Round(100 * time.Millisecond)
+				if net.ParseIP(ip) == nil {
+					t.Logf("%s after %v: nothing opened", code, took)
+					continue
+				}
+				a := strings.ToLower(get(direct, "https://ipinfo.io/"+ip+"/country"))
+				b := strings.ToLower(get(direct, "https://get.geojs.io/v1/ip/country/"+ip))
+				mu.Lock()
+				opened++
+				note := ""
+				switch {
+				case a == code && b == code:
+					right++
+				case a != code && b != code && a+b != "":
+					wrong++
+					note = " WRONG"
+				default:
+					note = " sites differ"
+				}
+				mu.Unlock()
+				t.Logf("%s after %v: %s, ipinfo %s, geojs %s, judged %d%s", code, took, ip, a, b, torExits.judged(ip, code), note)
+			}
+		})
+	}
+	for _, c := range countries {
+		work <- c.Code
+	}
+	close(work)
+	all.Wait()
+	t.Logf("%d countries, %d opened a page, right for both services: %d, wrong for both: %d", len(countries), opened, right, wrong)
+	if wrong > 0 || opened < len(countries)*3/4 {
+		t.Error("too many wrong, or too few opened")
+	}
+}

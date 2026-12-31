@@ -2,7 +2,6 @@ package onecore
 
 import (
 	"context"
-	_ "embed"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -31,8 +30,8 @@ import (
 // person with. Only the exit is chosen here, by bandwidth as Tor does, among
 // the exits Tor's own country file puts in the country.
 //
-// That file is wrong for some exits, so exit_countries.txt says which not to
-// use for their country, and which only when it has nothing better.
+// That file is wrong for some exits, so the engine also asks which country sites
+// see (exit_check.go), and takes another exit when it's a different one.
 //
 // It fails closed. A stream is only ever placed on a circuit that ends in its
 // country, a connection is given to the web view only after Tor has said that
@@ -100,7 +99,15 @@ func TorExitCountriesJSON() (string, error) {
 	}
 	list := []country{}
 	for code, relays := range exits.byCountry {
-		list = append(list, country{code, len(relays) + len(exits.unsure[code])})
+		n := 0
+		for _, r := range slices.Concat(relays, exits.unsure[code]) {
+			if torExits.judged(r.ip, code) != exitWrong {
+				n++
+			}
+		}
+		if n > 0 {
+			list = append(list, country{code, n})
+		}
 	}
 	sort.Slice(list, func(i, j int) bool {
 		if list[i].Exits != list[j].Exits {
@@ -125,6 +132,34 @@ type countryExits struct {
 	cookie  string
 	session *exitSession
 	used    time.Time // when a connection last asked for it
+
+	checkMu sync.Mutex
+	checks  map[string]exitCheck // by address and country
+}
+
+// exitCheck is what was found out about an exit.
+type exitCheck struct {
+	verdict verdict
+	at      time.Time
+}
+
+// judged returns what is known about an exit, exitUnknown if it wasn't asked.
+func (c *countryExits) judged(ip, country string) verdict {
+	c.checkMu.Lock()
+	defer c.checkMu.Unlock()
+	if k := c.checks[ip+" "+country]; time.Since(k.at) < exitCheckLife {
+		return k.verdict
+	}
+	return exitUnknown
+}
+
+func (c *countryExits) judge(ip, country string, v verdict) {
+	c.checkMu.Lock()
+	defer c.checkMu.Unlock()
+	if c.checks == nil {
+		c.checks = map[string]exitCheck{}
+	}
+	c.checks[ip+" "+country] = exitCheck{v, time.Now()}
 }
 
 // releaseAfter is how long no connection needed a country. Shorter in tests.
@@ -379,9 +414,10 @@ func (s *exitSession) event(line string) {
 // countryOutbound opens connections that leave Tor in one country.
 type countryOutbound struct {
 	exits   *countryExits
-	socks   string // Tor's SOCKS address
-	key     string // the profile: its connections share a circuit
-	country string // lower case
+	socks   string       // Tor's SOCKS address
+	key     string       // the profile: its connections share a circuit
+	country string       // lower case
+	only    *exitCircuit // for questions about this circuit's exit
 }
 
 // Close leaves the circuit, so a new config doesn't change the address.
@@ -477,6 +513,16 @@ func (o *countryOutbound) place(ctx context.Context, s *exitSession, p *placemen
 				}
 				continue
 			}
+			if o.only != nil {
+				if circuit != nil {
+					return errNoSite
+				}
+				circuit = o.only
+				if _, err := s.ctrl.command("ATTACHSTREAM " + e.stream + " " + circuit.id); err != nil {
+					return errCheckEnded
+				}
+				continue
+			}
 			if circuit != nil {
 				if s.siteFailed(circuit, e.remote) {
 					return errNoSite
@@ -493,7 +539,7 @@ func (o *countryOutbound) place(ctx context.Context, s *exitSession, p *placemen
 					return none
 				}
 				var err error
-				if circuit, err = s.circuit(ctx, o.key, o.country, port, tried); err != nil {
+				if circuit, err = s.circuit(ctx, o, port, tried); err != nil {
 					if errors.Is(err, ErrNoExit) && none != ErrNoExit {
 						return none
 					}
@@ -545,7 +591,8 @@ func (s *exitSession) siteFailed(c *exitCircuit, remote string) bool {
 // MARK: - Circuits
 
 // circuit returns the profile's circuit, or makes one.
-func (s *exitSession) circuit(ctx context.Context, key, country, port string, avoid map[string]bool) (*exitCircuit, error) {
+func (s *exitSession) circuit(ctx context.Context, o *countryOutbound, port string, avoid map[string]bool) (*exitCircuit, error) {
+	key, country := o.key, o.country
 	s.mu.Lock()
 	one := s.building[key]
 	if one == nil {
@@ -591,16 +638,34 @@ func (s *exitSession) circuit(ctx context.Context, key, country, port string, av
 	s.mu.Lock()
 	left := list.all[s.left[key]]
 	s.mu.Unlock()
-	from := list.byCountry[country]
-	if left != nil {
-		from = slices.DeleteFunc(slices.Clone(from), func(r *torRelay) bool { return r.ip == left.ip })
-	}
-	for len(failed) < len(avoid)+exitTries {
-		exit, lacking := s.pickExit(from, port, failed)
-		if exit == nil && left != nil {
-			exit, lacking = s.pickExit(list.byCountry[country], port, failed)
+	// Exits that sites see in another country are left out, and doubtful ones
+	// come last.
+	var from, last []*torRelay
+	for _, r := range slices.Concat(list.byCountry[country], list.unsure[country]) {
+		switch v := o.exits.judged(r.ip, country); {
+		case v == exitWrong:
+		case v == exitUnsure, v == exitUnknown && slices.Contains(list.unsure[country], r), left != nil && r.ip == left.ip:
+			last = append(last, r)
+		default:
+			from = append(from, r)
 		}
-		if exit == nil && lacking {
+	}
+	use := func(c *exitCircuit) (*exitCircuit, error) {
+		s.mu.Lock()
+		s.current[key] = c
+		s.mu.Unlock()
+		return c, nil
+	}
+	drop := func(c *exitCircuit) {
+		if c != nil {
+			go s.ctrl.command("CLOSECIRCUIT " + c.id)
+		}
+	}
+	var doubtful *exitCircuit // the first one that would do
+	checked, broken := 0, 0
+	for broken < exitTries && checked < exitChecks {
+		exit, lacking := s.pickExit(from, port, failed)
+		if exit == nil && lacking && doubtful == nil {
 			// Tor fetches the descriptions after the list, so just after it
 			// has connected a country with few exits may have none yet.
 			again, err := s.awaitDescription(ctx, list, country)
@@ -612,31 +677,95 @@ func (s *exitSession) circuit(ctx context.Context, key, country, port string, av
 			}
 		}
 		if exit == nil {
-			exit, _ = s.pickExit(list.unsure[country], port, failed)
+			if exit, lacking = s.pickExit(last, port, failed); exit == nil && lacking && doubtful == nil {
+				again, err := s.awaitDescription(ctx, list, country)
+				if err != nil {
+					return nil, err
+				}
+				if again {
+					continue
+				}
+			}
 		}
 		if exit == nil {
 			break
 		}
+		// Nothing new to find out about this one, and it's no better.
+		if doubtful != nil && o.exits.judged(exit.ip, country) == exitUnsure {
+			failed[exit.fp] = true
+			continue
+		}
 		c, err := s.build(ctx, list, exit, country)
-		if err == nil {
-			s.mu.Lock()
-			s.current[key] = c
-			s.mu.Unlock()
-			return c, nil
+		if err != nil {
+			if ctx.Err() != nil {
+				drop(doubtful)
+				return nil, context.Cause(ctx)
+			}
+			if s.ended() {
+				return nil, errTorControl
+			}
+			if errors.Is(err, errNoEntry) {
+				if doubtful != nil {
+					break
+				}
+				return nil, err
+			}
+			why = fmt.Errorf("%w (%v)", ErrNoExit, err)
+			broken++
+			failed[exit.fp] = true
+			continue
 		}
-		if ctx.Err() != nil {
-			return nil, context.Cause(ctx)
-		}
-		if s.ended() {
-			return nil, errTorControl
-		}
-		if errors.Is(err, errNoEntry) {
-			return nil, err
-		}
-		why = fmt.Errorf("%w (%v)", ErrNoExit, err)
 		failed[exit.fp] = true
+		v := o.exits.judged(exit.ip, country)
+		if v == exitUnknown {
+			checked++
+			v = s.check(ctx, o, c, exit)
+			if ctx.Err() != nil {
+				drop(c)
+				drop(doubtful)
+				return nil, context.Cause(ctx)
+			}
+		}
+		switch {
+		case v == exitWrong:
+			why = ErrNoExit
+			drop(c)
+		case v == exitUnsure && doubtful == nil:
+			doubtful = c
+		case v == exitUnsure:
+			drop(c)
+		default:
+			drop(doubtful)
+			return use(c)
+		}
+	}
+	if doubtful != nil {
+		s.mu.Lock()
+		open := !doubtful.closed
+		s.mu.Unlock()
+		if open {
+			return use(doubtful)
+		}
 	}
 	return nil, why
+}
+
+// check asks which country sites see behind a circuit, and remembers it. If
+// nobody answers, the exit counts as what the app's own list says.
+func (s *exitSession) check(ctx context.Context, o *countryOutbound, c *exitCircuit, exit *torRelay) verdict {
+	about := *o
+	about.only = c
+	listed := exitDoubts[exit.ip+" "+o.country]
+	answers := askExit(ctx, about.Dial)
+	v := judgeExit(o.country, answers, listed)
+	if v == exitUnknown {
+		if listed != "" {
+			return exitUnsure
+		}
+		return exitUnknown
+	}
+	o.exits.judge(exit.ip, o.country, v)
+	return v
 }
 
 // awaitDescription waits a moment for Tor to fetch the description of an exit
@@ -893,23 +1022,6 @@ type exitList struct {
 	byCountry map[string][]*torRelay
 	unsure    map[string][]*torRelay // perhaps in the country, for when those fail
 	lacking   map[string]time.Time   // since when a country waits for descriptions
-}
-
-//go:embed exit_countries.txt
-var exitCountriesText string
-
-// exitDoubts has "wrong" or "unsure" for an address and the country that Tor's
-// file gives it: "192.0.2.1 hk".
-var exitDoubts = parseExitDoubts(exitCountriesText)
-
-func parseExitDoubts(text string) map[string]string {
-	doubts := map[string]string{}
-	for line := range strings.Lines(text) {
-		if f := strings.Fields(line); len(f) == 3 && f[0] != "#" {
-			doubts[f[0]+" "+f[1]] = f[2]
-		}
-	}
-	return doubts
 }
 
 // exits returns the exits by country.

@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -241,6 +242,36 @@ func TestTorCountries(t *testing.T) {
 			Aliases:  map[string]string{"group-1": "tor-de", "group-2": "tor-nl"},
 		}
 	}
+	// The lookup services aren't here, so the site says which exit it was, and
+	// this says where that is.
+	var asked struct {
+		sync.Mutex
+		n     map[string]int    // how often, by exit
+		place map[string]string // where it seems to be, if not where Tor says
+	}
+	asked.n, asked.place = map[string]int{}, map[string]string{}
+	oldAsk := askExit
+	defer func() { askExit = oldAsk }()
+	askExit = func(ctx context.Context, dial func(context.Context, string) (net.Conn, error)) exitAnswers {
+		c, err := dial(ctx, site.Addr().String())
+		if err != nil {
+			return exitAnswers{}
+		}
+		defer c.Close()
+		c.SetDeadline(time.Now().Add(10 * time.Second))
+		c.Write([]byte{1})
+		b := make([]byte, 15)
+		c.Read(b)
+		ip := strings.TrimSpace(string(b))
+		asked.Lock()
+		defer asked.Unlock()
+		asked.n[ip]++
+		place := asked.place[ip]
+		if place == "" {
+			place = countries[ip]
+		}
+		return exitAnswers{countries: [2]string{place, place}}
+	}
 	e, err := newEngine(config(), nil, func(s string) { t.Log(s) })
 	if err != nil {
 		t.Fatal(err)
@@ -396,6 +427,43 @@ func TestTorCountries(t *testing.T) {
 		defer s.mu.Unlock()
 		if s.current["tor-de"].id == before {
 			t.Error("still the same circuit")
+		}
+	})
+
+	t.Run("an exit that's really elsewhere", func(t *testing.T) {
+		// As when a new exit has come: nothing is known about any.
+		forget := func(places map[string]string) {
+			torExits.checkMu.Lock()
+			torExits.checks = nil
+			torExits.checkMu.Unlock()
+			asked.Lock()
+			asked.n, asked.place = map[string]int{}, places
+			asked.Unlock()
+		}
+		defer forget(map[string]string{})
+		s, _ := torExits.get(context.Background())
+		forget(map[string]string{"127.10.1.1": "us"})
+		for range 8 {
+			s.retire("tor-de", nil)
+			if ip, err := visit("tor-de"); err != nil || ip != "127.10.2.1" {
+				t.Errorf("Germany: %s, %v", ip, err)
+			}
+		}
+		asked.Lock()
+		if asked.n["127.10.1.1"] > 1 || asked.n["127.10.2.1"] != 1 {
+			t.Errorf("asked %v, want each once at most", asked.n)
+		}
+		asked.Unlock()
+		forget(map[string]string{"127.10.1.1": "us", "127.10.2.1": "us"})
+		if ip, err := visit("tor-se"); err != nil || countries[ip] != "se" {
+			t.Errorf("Sweden: %s, %v", ip, err)
+		}
+		s.retire("tor-de", nil)
+		if ip, err := visit("tor-de"); err == nil {
+			t.Errorf("no exit is in Germany, but a page opened from %s", ip)
+		}
+		if got, _ := TorExitCountriesJSON(); strings.Contains(got, `"de"`) {
+			t.Errorf("still offered: %s", got)
 		}
 	})
 
@@ -594,7 +662,7 @@ func TestPolicyAllows(t *testing.T) {
 func TestExitsInAnotherCountry(t *testing.T) {
 	old := exitDoubts
 	defer func() { exitDoubts = old }()
-	exitDoubts = parseExitDoubts("# a comment line\n192.0.2.1 hk wrong\n192.0.2.2 hk unsure\n192.0.2.4 lu unsure\n192.0.2.5 vg wrong\n192.0.2.3 us wrong\n")
+	exitDoubts = parseExitDoubts("# a comment line\n192.0.2.1 hk wrong\n192.0.2.2 hk unsure\n192.0.2.4 lu unsure\n192.0.2.5 vg wrong\n192.0.2.3 us wrong\n", time.Now())
 	countries := map[string]string{"192.0.2.1": "hk", "192.0.2.2": "hk", "192.0.2.3": "hk", "192.0.2.4": "lu", "192.0.2.5": "vg"}
 	client, server := net.Pipe()
 	defer server.Close()
@@ -646,13 +714,57 @@ func TestExitsInAnotherCountry(t *testing.T) {
 }
 
 func TestExitCountriesFile(t *testing.T) {
-	if len(exitDoubts) < 50 {
-		t.Fatalf("only %d exits in exit_countries.txt", len(exitDoubts))
+	// As on the day it was made, whenever this runs.
+	doubts := parseExitDoubts(exitCountriesText, time.Time{})
+	if len(doubts) < 50 || !strings.Contains(exitCountriesText, "\n# Made on 20") {
+		t.Fatalf("only %d exits in exit_countries.txt, or no date", len(doubts))
 	}
-	for key, doubt := range exitDoubts {
+	for key, doubt := range doubts {
 		ip, country, _ := strings.Cut(key, " ")
 		if net.ParseIP(ip) == nil || !isCountryCode(country) || country != strings.ToLower(country) || doubt != "wrong" && doubt != "unsure" {
 			t.Errorf("%s %s", key, doubt)
 		}
+	}
+}
+
+// Answers from real exits, on 31 December 2026.
+func TestJudgeExit(t *testing.T) {
+	for _, test := range []struct {
+		country, ipinfo, geojs, datacentre, listed string
+		want                                       verdict
+	}{
+		{"hk", "hk", "hk", "HKG", "", exitGood},
+		{"hk", "us", "hk", "LAX", "", exitWrong},
+		{"hk", "", "hk", "LAX", "wrong", exitWrong},
+		{"hk", "", "hk", "LAX", "", exitUnsure},
+		{"hk", "", "hk", "SIN", "", exitUnsure},
+		{"gb", "", "ro", "OTP", "", exitWrong},
+		{"gb", "se", "se", "ARN", "", exitWrong},
+		{"us", "", "nl", "AMS", "", exitWrong},
+		{"sg", "sg", "us", "SIN", "", exitUnsure},
+		{"vn", "vn", "vn", "HKG", "", exitGood},
+		{"de", "", "de", "FRA", "", exitGood},
+		{"lu", "ch", "lu", "ZRH", "unsure", exitUnsure},
+		{"lu", "ch", "ch", "ZRH", "unsure", exitWrong},
+		{"lu", "", "lu", "ZRH", "", exitUnsure},
+		{"ro", "ro", "ro", "IAD", "", exitUnsure},
+		{"de", "", "", "", "wrong", exitUnknown},
+		{"de", "", "", "???", "", exitUnknown},
+	} {
+		got := judgeExit(test.country, exitAnswers{[2]string{test.ipinfo, test.geojs}, test.datacentre}, test.listed)
+		if got != test.want {
+			t.Errorf("%+v: %d", test, got)
+		}
+	}
+}
+
+func TestOldExitList(t *testing.T) {
+	text := "# Made on 2026-12-31 by hand\n192.0.2.1 hk wrong\n"
+	made := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
+	if got := parseExitDoubts(text, made.AddDate(0, 5, 0)); len(got) != 1 {
+		t.Errorf("after five months: %v", got)
+	}
+	if got := parseExitDoubts(text, made.AddDate(0, 7, 0)); len(got) != 0 {
+		t.Errorf("after seven months: %v", got)
 	}
 }

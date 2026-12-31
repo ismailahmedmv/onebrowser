@@ -1,8 +1,9 @@
 # Tor exits that aren't where Tor's country file says: address, the country it
-# says, and "wrong" or "unsure". Made by tools/tor_exit_countries.py on 2026-12-31
-# from 1340 exits; don't change it by hand. Uses server-country of
-# github.com/sapics/ip-location-db (public domain) and IP Geolocation by DB-IP
-# (https://db-ip.com, CC BY 4.0).
+# says, and "wrong" or "unsure".
+# Made on 2026-12-31 by tools/tor_exit_countries.py from 1340 exits; don't
+# change it by hand. After 180 days the engine no longer goes by it. Uses
+# server-country of github.com/sapics/ip-location-db (public domain) and IP
+# Geolocation by DB-IP (https://db-ip.com, CC BY 4.0).
 2.56.10.36 nl unsure
 5.104.86.6 sg wrong
 5.135.200.35 lt wrong
