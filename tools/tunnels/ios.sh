@@ -20,11 +20,13 @@ chmod +x "$LAB_DIR/trust.sh"
 export PREPARE_SIMULATOR=$LAB_DIR/trust.sh TEST_RUNNER_LAB=1
 TESTS=()
 for test in "$@"; do
-  # test12 is with the app's own tabs, not its screens (TunnelTests.swift).
+  # test12, and tests written as app:NAME, are with the app's own tabs, not its
+  # screens (TunnelTests.swift).
   case $test in
+    app:*) TESTS+=("PrivacyBrowserTests/TunnelTests/${test#app:}") ;;
     test12*) TESTS+=("PrivacyBrowserTests/TunnelTests/$test") ;;
     *) TESTS+=("PrivacyBrowserUITests/TunnelUITests/$test") ;;
   esac
 done
-(( ${#TESTS[@]} )) || TESTS=(PrivacyBrowserUITests/TunnelUITests PrivacyBrowserTests/TunnelTests/test12ASiteRuleCoversThePage)
+(( ${#TESTS[@]} )) || TESTS=(PrivacyBrowserUITests/TunnelUITests PrivacyBrowserTests/TunnelTests/test12ASiteRuleCoversThePage PrivacyBrowserTests/TunnelTests/test10TorAndCountries)
 tools/test_ios.sh iPhone "${TESTS[@]}"

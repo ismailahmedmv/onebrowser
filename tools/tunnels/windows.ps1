@@ -193,9 +193,26 @@ try {
   function Country-Of([string] $Ip) {
     try { [regex]::Match((Invoke-WebRequest "https://stat.ripe.net/data/maxmind-geo-lite/data.json?resource=$Ip" -TimeoutSec 30).Content, '"country": *"([A-Z]{2})"').Groups[1].Value } catch { "$_" }
   }
-  foreach ($code in 'DE', 'NL') {
+  # Where Tor's own country file puts an address. Exits are chosen by that
+  # file, and RIPE's differs for some addresses.
+  function Tor-Country-Of([string] $Ip) {
+    $file = Join-Path (Split-Path $App) 'Tor/data/geoip'
+    $parts = $Ip.Split('.')
+    if ($parts.Count -ne 4 -or -not (Test-Path $file)) { return '' }
+    $number = [long]0
+    foreach ($part in $parts) { $number = $number * 256 + [long]$part }
+    foreach ($line in [IO.File]::ReadLines($file)) {
+      if ($line.StartsWith('#')) { continue }
+      $f = $line.Split(',')
+      if ($f.Count -eq 3 -and [long]$f[0] -le $number -and $number -le [long]$f[1]) { return $f[2] }
+    }
+    return ''
+  }
+  # The last one leaves in Sweden while the setting for all of Tor says NL.
+  foreach ($case in @('DE', 'DE', 'tor'), @('NL', 'NL', 'tor'), @('SE', 'NL', 'tor-se')) {
+    $code, $all, $profileId = $case
     $start = Now
-    Set-Network @() @{ torEnabled = $true; torExitCountry = $code; defaultProfileId = 'tor' }
+    Set-Network @() @{ torEnabled = $true; torExitCountry = $all; defaultProfileId = $profileId }
     Open 'https://check.torproject.org/api/ip'
     $script:text = ''
     # Pages opened before Tor is connected fail, so ask again now and then.
@@ -214,8 +231,10 @@ try {
     Wait-For 60 { $script:text = Page-Text 'country'; $script:text } | Out-Null
     $ip = [regex]::Match($script:text, '"ip":\s*"([^"]+)"').Groups[1].Value
     # That site says T1 for every Tor address, so RIPE is asked where it is.
-    $country = Country-Of $ip
-    Check ($country -eq $code) "Exit country ${code}: a site sees $ip in $country"
+    $ripe = Country-Of $ip
+    $country = Tor-Country-Of $ip
+    if (-not $country) { $country = $ripe }
+    Check ($country -eq $code) "Exit country ${code}: a site sees $ip in $country, $ripe says RIPE"
     $asked = @(Events $start | Where-Object { $_.kind -eq 'dns' -and ($_.host -like '*torproject*' -or $_.host -like '*country.is*') })
     Check ($asked.Count -eq 0) "The network's DNS isn't asked for sites opened with Tor $($asked | ForEach-Object { $_.host })"
   }

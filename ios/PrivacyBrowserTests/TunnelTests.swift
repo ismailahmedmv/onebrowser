@@ -226,6 +226,8 @@ final class TunnelTests: XCTestCase {
         await checkVisit(tab, "direct", "first.lab.test", "A tab without a profile")
         var start = await openProbe(tab, "ruled", through)
         await checkOnlyThrough(through, after: start, "-ruled.lab.test", "Every kind of request of a site with a rule")
+        let passkeys = await events(after: start).contains { $0.note == "passkey threw TypeError" }
+        await check(passkeys, "Passkeys are off there")
 
         start = await now()
         tab.webView.evaluateJavaScript("location.href = 'https://signin-ruled.lab.test/'", completionHandler: nil)
@@ -310,6 +312,8 @@ final class TunnelTests: XCTestCase {
 
     /// A small page's text, once it has `word`.
     private func answer(_ tab: BrowserTab, _ url: String, _ word: String) async -> [String: Any]? {
+        // What the last page said mustn't pass for the answer.
+        _ = try? await tab.webView.evaluateJavaScript("document.body ? (document.body.innerText = '') : ''")
         tab.load(URL(string: url)!)
         var text = ""
         _ = await waitFor(60) {
@@ -322,14 +326,33 @@ final class TunnelTests: XCTestCase {
     }
 
     private func torAddress(_ tab: BrowserTab, _ what: String) async -> (ip: String, country: String) {
-        let reply = await answer(tab, "https://check.torproject.org/api/ip", "IsTor")
+        var reply: [String: Any]?
+        // The site itself resets a connection now and then.
+        for attempt in 1...3 where reply == nil {
+            reply = await answer(tab, "https://check.torproject.org/api/ip", "IsTor")
+            if reply == nil { await say("      \(what): try \(attempt): \(tab.loadError ?? "no answer")") }
+        }
         await check(reply?["IsTor"] as? Bool == true, "\(what): the Tor Project says this is Tor \(tab.loadError ?? "")")
         let place = await answer(tab, "https://api.country.is/", "country")
         // It says T1 for every Tor address, so RIPE is asked where that is.
         let ip = place?["ip"] as? String ?? ""
-        let country = await countryOf(ip)
-        await say("      \(what): \(reply?["IP"] as? String ?? ""), then \(ip) in \(country)")
+        let ripe = await countryOf(ip), country = torCountry(ip) ?? ripe
+        await say("      \(what): \(reply?["IP"] as? String ?? ""), then \(ip) in \(country), \(ripe) says RIPE")
         return (ip, country)
+    }
+
+    /// Where Tor's own country file puts an address, nil if it isn't there.
+    /// Exits are chosen by that file, and RIPE's differs for some addresses.
+    private func torCountry(_ ip: String) -> String? {
+        let parts = ip.split(separator: ".").compactMap { UInt32($0) }
+        guard parts.count == 4, let text = (Bundle.main.url(forResource: "geoip", withExtension: nil, subdirectory: "Tor") ?? Bundle.main.url(forResource: "geoip", withExtension: nil))
+                  .flatMap({ try? String(contentsOf: $0, encoding: .utf8) }) else { return nil }
+        let number = parts.reduce(0) { $0 << 8 | $1 }
+        for line in text.split(separator: "\n") where !line.hasPrefix("#") {
+            let f = line.split(separator: ",")
+            if f.count == 3, let from = UInt32(f[0]), let to = UInt32(f[1]), from <= number, number <= to { return String(f[2]) }
+        }
+        return nil
     }
 
     private func countryOf(_ ip: String) async -> String {
@@ -351,7 +374,8 @@ final class TunnelTests: XCTestCase {
     func test10TorAndCountries() async throws {
         profiles.torEnabled = true
         store.applyNetworkChange()
-        await check(await waitForTor(240), "Tor connects")
+        // GitHub's Intel Macs are slow: Tor can need minutes there.
+        await check(await waitForTor(600), "Tor connects")
         let tab = self.tab(.tor)
         _ = await torAddress(tab, "Tor")
         for code in ["DE", "NL"] {
@@ -368,7 +392,23 @@ final class TunnelTests: XCTestCase {
         let after = await torAddress(tab, "After a new address")
         await check(before.ip != after.ip && !after.ip.isEmpty, "New Tor address: \(before.ip) becomes \(after.ip)")
         await check(after.country == "NL", "The exit country stays NL after a new address: \(after.country)")
+        // Two groups in two countries at the same time, whatever the setting
+        // for all of Tor says (NL now).
+        store.createGroup(name: "Germany", colour: .teal, profileID: "tor-de")
+        let german = try XCTUnwrap(store.selected)
+        store.createGroup(name: "Sweden", colour: .blue, profileID: "tor-se")
+        let swedish = try XCTUnwrap(store.selected)
+        for (tab, code) in [(german, "DE"), (swedish, "SE"), (german, "DE")] {
+            let place = await torAddress(tab, "Group in \(code)")
+            await check(place.country == code, "Group in \(code): a site sees \(place.country)")
+        }
+        // Antarctica has no exit, so nothing may open.
+        store.createGroup(name: "Antarctica", colour: .pink, profileID: "tor-aq")
+        let nowhere = await answer(try XCTUnwrap(store.selected), "https://api.country.is/", "country")
+        await check(nowhere == nil, "Group in a country without exits opens nothing: \(nowhere ?? [:])")
         profiles.torEnabled = false
         store.applyNetworkChange()
+        let off = await answer(german, "https://api.country.is/", "country")
+        await check(off == nil, "Group in DE opens nothing with Tor off: \(off ?? [:])")
     }
 }

@@ -92,6 +92,22 @@ const alone = {
 };
 for (const [name, way] of Object.entries(alone)) result[name] = await (await guardedPage()).evaluate(way);
 
+// With passkeys off, as in the iPhone app's tabs with a proxy; without, they stay.
+const passkeysOff = fromSwift.replace('const passkeys = true;', 'const passkeys = false;');
+const passkeys = () => {
+  document.body.append(document.createElement('iframe'));
+  return [window, window[0]].map((w) => `${typeof w.navigator.credentials} ${typeof w.PublicKeyCredential}`).join(', ');
+};
+const guardedWithout = await browser.newPage();
+await guardedWithout.route('**/*', (r) => r.fulfill({ contentType: 'text/html', body: '<p>test</p>' }));
+await guardedWithout.goto('https://example.test/');
+await guardedWithout.evaluate(passkeysOff);
+const without = await guardedWithout.evaluate(passkeys), withThem = await (await guardedPage()).evaluate(passkeys);
+if (without !== 'undefined undefined, undefined undefined' || withThem !== 'object function, object function') {
+  console.error(`FAIL: passkeys are "${without}" when off and "${withThem}" when on`);
+  process.exit(1);
+}
+
 // Adding to a page with other sites' frames has to stay quick.
 const took = await (await guardedPage()).evaluate(async () => {
   for (let i = 0; i < 10; i++) {

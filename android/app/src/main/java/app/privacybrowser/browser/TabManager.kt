@@ -45,6 +45,7 @@ import app.privacybrowser.blocking.RemoteSwitches
 import app.privacybrowser.blocking.RequestType
 import app.privacybrowser.blocking.Site
 import app.privacybrowser.network.AppNetwork
+import app.privacybrowser.network.CountryProfile
 import app.privacybrowser.network.GroupColour
 import app.privacybrowser.network.NetworkEngine
 import app.privacybrowser.network.TabGroup
@@ -260,6 +261,7 @@ class TabManager(
             profileId = profileId,
         )
         network.profiles.addGroup(group)
+        network.profiles.turnTorOnFor(profileId)
         network.apply()
         newTab(groupId = group.id)
         return group
@@ -269,6 +271,8 @@ class TabManager(
     fun updateGroup(group: TabGroup) {
         val before = network.profiles.group(group.id) ?: return
         network.profiles.updateGroup(group)
+        // Not for a new name: Tor may be off on purpose.
+        if (before.profileId != group.profileId) network.profiles.turnTorOnFor(group.profileId)
         network.apply()
         if (before.profileId != group.profileId) {
             // Open connections keep their old route, so the group's tabs start afresh.
@@ -305,6 +309,10 @@ class TabManager(
 
     /** With [stays], the tab stays where a site rule put it (AppNetwork.ruleAfter). */
     private fun switchCountry(tab: BrowserTab, countryId: String?, reopen: Boolean, stays: Boolean) {
+        if (network.perTabProfiles && CountryProfile.torCountry(countryId) != null && !network.profiles.torEnabled) {
+            network.profiles.turnTorOnFor(countryId)
+            network.apply()
+        }
         val country = network.countryId(countryId)
         val rule = network.ruleAfter(tab.host, tab.ruleId, country, tab.groupId, stays)
         if (country == tab.countryId && rule == tab.ruleId) return
@@ -861,7 +869,9 @@ class TabManager(
                 .filter { it.startsWith(COUNTRY_PREFIX) || it.startsWith(GROUP_PREFIX) }
                 .filter { name ->
                     val (own, rule) = name.substringBefore(BrowserTab.RULE_INFIX) to name.substringAfter(BrowserTab.RULE_INFIX, "")
-                    own !in known || rule.isNotEmpty() && network.profiles.profile(rule) == null
+                    // A Tor country's cookies stay, like Tor's own while it's on.
+                    val torCountry = CountryProfile.torCountry(own.removePrefix(COUNTRY_PREFIX)) != null
+                    own !in known && !torCountry || rule.isNotEmpty() && network.profiles.profile(rule) == null
                 }
                 .forEach(::deleteProfile)
         }
@@ -1456,6 +1466,9 @@ class TabManager(
   const names = ['RTCPeerConnection', 'webkitRTCPeerConnection', 'mozRTCPeerConnection', 'RTCDataChannel',
                  'RTCRtpSender', 'RTCRtpReceiver', 'RTCRtpTransceiver', 'RTCIceCandidate',
                  'RTCIceTransport', 'RTCDtlsTransport', 'RTCSctpTransport', 'RTCSessionDescription', 'WebTransport'];
+  // False in the iPhone, iPad and Mac app's tabs with a proxy or Tor.
+  const passkeys = true;
+  if (!passkeys) names.push('PublicKeyCredential');
   // Kept from the start, because the page can replace them later.
   const { apply, defineProperty, getOwnPropertyDescriptor } = Reflect;
   const { has, add } = WeakSet.prototype;
@@ -1500,6 +1513,9 @@ class TabManager(
     apply(add, guarded, [doc]);
     for (let i = 0; i < names.length; i++) {
       try { defineProperty(w, names[i], { __proto__: null, value: undefined, writable: false, configurable: false }); } catch (e) {}
+    }
+    if (!passkeys) {
+      try { defineProperty(w.Navigator.prototype, 'credentials', { __proto__: null, value: undefined, writable: false, configurable: false }); } catch (e) {}
     }
     const clean = () => guardAll(w, false);
     const getter = (type, prop, toWindow) => {

@@ -54,7 +54,7 @@ data class CountryProfile(val json: JSONObject) {
     val subtitle: String
         get() = when (kind) {
             ProfileKind.Direct -> "No proxy"
-            ProfileKind.Tor -> "The Tor network"
+            ProfileKind.Tor -> if (country == null) "The Tor network" else "The Tor network, leaving in this country only"
             else -> if (host != null && port != null) "${kind.displayName} · $host:$port" else kind.displayName
         }
 
@@ -77,6 +77,28 @@ data class CountryProfile(val json: JSONObject) {
         val direct = CountryProfile(JSONObject().put("id", DIRECT_ID).put("name", "Direct").put("kind", "direct"))
         val tor = CountryProfile(JSONObject().put("id", TOR_ID).put("name", "Tor").put("kind", "tor"))
 
+        /**
+         * Tor leaving in one country, "tor-de" for Germany. Not saved anywhere:
+         * the id says it all, and the network engine knows every one of them
+         * (netcore/tor_countries.go). Several work at the same time.
+         */
+        fun tor(code: String): CountryProfile {
+            val upper = code.uppercase(Locale.ROOT)
+            return CountryProfile(
+                JSONObject().put("id", "$TOR_ID-${code.lowercase(Locale.ROOT)}")
+                    .put("name", "Tor: ${countryName(upper)}").put("country", upper).put("kind", "tor"),
+            )
+        }
+
+        /** The profile for an id such as "tor-de", null for any other. */
+        fun torCountry(id: String?): CountryProfile? =
+            id?.takeIf(TOR_COUNTRY::matches)?.let { tor(it.substringAfter('-')) }
+
+        private val TOR_COUNTRY = Regex("$TOR_ID-[a-z]{2}")
+
+        fun countryName(code: String): String =
+            Locale.Builder().setRegion(code.uppercase(Locale.ROOT)).build().getDisplayCountry(Locale.getDefault()).ifBlank { code }
+
         fun new(kind: ProfileKind, name: String = "", host: String? = null, port: Int? = null) = CountryProfile(
             JSONObject()
                 .put("id", UUID.randomUUID().toString())
@@ -93,6 +115,33 @@ data class CountryProfile(val json: JSONObject) {
             val code = country?.uppercase(Locale.ROOT) ?: return "🌐"
             if (code.length != 2 || !code.all { it in 'A'..'Z' }) return "🌐"
             return code.map { String(Character.toChars(0x1F1E6 + (it - 'A'))) }.joinToString("")
+        }
+    }
+}
+
+/** A country to leave Tor from. [exits] is null while Tor hasn't said how many it has there. */
+data class TorCountry(val code: String, val name: String, val exits: Int?) {
+    val detail: String?
+        get() = when {
+            exits == null -> null
+            exits >= 50 -> "Many exits"
+            exits >= 10 -> "Some exits"
+            else -> "Few, may be slow"
+        }
+
+    companion object {
+        /** The countries in the engine's answer by name, or all countries without one. */
+        fun list(json: String): List<TorCountry> {
+            val known = runCatching {
+                val array = JSONArray(json)
+                (0 until array.length()).map { i ->
+                    val o = array.getJSONObject(i)
+                    val code = o.getString("code").uppercase(Locale.ROOT)
+                    TorCountry(code, CountryProfile.countryName(code), o.getInt("exits"))
+                }
+            }.getOrDefault(emptyList())
+            val all = known.ifEmpty { Locale.getISOCountries().map { TorCountry(it, CountryProfile.countryName(it), null) } }
+            return all.sortedWith(compareBy(java.text.Collator.getInstance()) { it.name })
         }
     }
 }
@@ -306,7 +355,32 @@ class CountryProfiles(context: Context, private val sealer: Sealer = KeystoreSea
             addAll(customProfiles)
         }
 
-    fun profile(id: String?): CountryProfile? = id?.let { wanted -> profiles.firstOrNull { it.id == wanted } }
+    /**
+     * A profile by id. A Tor country is found while Tor is off too: its pages
+     * then stay closed, rather than going out through the default.
+     */
+    fun profile(id: String?): CountryProfile? =
+        id?.let { wanted -> CountryProfile.torCountry(wanted) ?: profiles.firstOrNull { it.id == wanted } }
+
+    /**
+     * The profiles to offer where [id] is chosen now. A Tor country is only
+     * among them once it's chosen; the full list is TorCountryDialog.
+     */
+    fun choices(id: String?): List<CountryProfile> {
+        val country = CountryProfile.torCountry(id) ?: return profiles
+        val (builtin, own) = profiles.partition { it.kind == ProfileKind.Direct || it.kind == ProfileKind.Tor }
+        return builtin + country + own
+    }
+
+    /** The countries Tor has exits in with how many, as last heard from Tor, in the engine's JSON; "" before that. */
+    var torCountriesJson by stringPref(K_TOR_COUNTRIES, "")
+
+    val torCountries: List<TorCountry> get() = TorCountry.list(torCountriesJson)
+
+    /** Choosing a Tor country is asking for Tor. */
+    fun turnTorOnFor(id: String?) {
+        if (CountryProfile.torCountry(id) != null) torEnabled = true
+    }
 
     val defaultProfile: CountryProfile get() = profile(defaultProfileId) ?: CountryProfile.direct
 
@@ -405,27 +479,39 @@ class CountryProfiles(context: Context, private val sealer: Sealer = KeystoreSea
             dns.put("mode", "doh").put("url", doh.first)
             if (doh.second.isNotEmpty()) dns.put("bootstrap", JSONArray(doh.second))
         }
-        val known = profiles.map { it.id }.toSet()
+        val ids = profiles.map { it.id }.toSet()
+        // The engine has the Tor countries without being told.
+        fun known(id: String) = id in ids || CountryProfile.torCountry(id) != null
         val rules = JSONArray()
-        rulesState.filter { it.profileId in known }.forEach {
+        rulesState.filter { known(it.profileId) }.forEach {
             rules.put(JSONObject().put("site", it.site).put("profileId", it.profileId))
         }
         return JSONObject()
             .put("token", token)
-            .put("profiles", JSONArray(profiles.map { it.json }))
+            .put("profiles", JSONArray(profiles.map(::forEngine)))
             .put("dns", dns)
             .put("rules", rules)
             .put("torSocksPort", if (torEnabled) torSocksPort else 0)
-            .apply { if (appProfile != null && appProfile in known) put("appProfile", appProfile) }
+            .apply { if (appProfile != null && known(appProfile)) put("appProfile", appProfile) }
             .apply {
                 if (groups.isNotEmpty()) {
                     val aliases = JSONObject()
                     // A group on the default signs in as "app", so it follows the default.
-                    groups.forEach { aliases.put(it.engineUser, it.profileId?.takeIf { id -> id in known } ?: NetworkEngine.APP_USER) }
+                    groups.forEach { aliases.put(it.engineUser, it.profileId?.takeIf(::known) ?: NetworkEngine.APP_USER) }
                     put("aliases", aliases)
                 }
             }
             .toString()
+    }
+
+    /**
+     * With an exit country for all of Tor the engine makes sure of it: Tor
+     * itself goes on using circuits of the country before.
+     */
+    private fun forEngine(profile: CountryProfile): JSONObject {
+        val code = torExitCountry.trim()
+        if (profile.id != CountryProfile.TOR_ID || !EXIT_CODE.matches(code)) return profile.json
+        return JSONObject(profile.json.toString()).put("country", code.uppercase(Locale.ROOT))
     }
 
     // region Saving
@@ -502,7 +588,9 @@ class CountryProfiles(context: Context, private val sealer: Sealer = KeystoreSea
         const val K_DNS_CUSTOM = "dnsCustomUrl"
         const val K_NEXTDNS = "nextDnsId"
         const val K_TOR = "torEnabled"
+        const val K_TOR_COUNTRIES = "torExitCountries"
         const val K_TOR_EXIT = "torExitCountry"
+        val EXIT_CODE = Regex("[A-Za-z]{2}")
         const val K_BRIDGES = "torBridgeMode"
         const val K_CUSTOM_BRIDGES = "torCustomBridges"
         const val K_FETCHED_BRIDGES = "torBuiltinBridges"

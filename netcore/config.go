@@ -52,8 +52,10 @@ type Config struct {
 
 // Profile is one way out to the internet.
 type Profile struct {
-	ID      string `json:"id"`
-	Name    string `json:"name,omitempty"`
+	ID   string `json:"id"`
+	Name string `json:"name,omitempty"`
+	// Country is only shown, except for a Tor profile: its traffic leaves
+	// Tor in that country or not at all. Several can differ (tor_countries.go).
 	Country string `json:"country,omitempty"`
 	Kind    string `json:"kind"`
 
@@ -153,6 +155,10 @@ func (c *Config) check() error {
 		return fmt.Errorf("config: token too short")
 	}
 	seen := map[string]bool{}
+	// Always there, listed or not (torCountryProfiles).
+	for id := range torCountryProfiles {
+		seen[id] = true
+	}
 	for i := range c.Profiles {
 		p := &c.Profiles[i]
 		if p.ID == "" || p.ID == AppUser || strings.ContainsAny(p.ID, ":@ ") {
@@ -195,6 +201,51 @@ func (c *Config) check() error {
 	return nil
 }
 
+// torCountryProfiles are Tor with an exit country, "tor-de" for Germany. Every
+// config has them all, so an app only needs the id: for a tab group, a rule,
+// the default, or a web view's sign-in name.
+var torCountryProfiles = func() map[string]*Profile {
+	all := map[string]*Profile{}
+	for a := 'a'; a <= 'z'; a++ {
+		for b := 'a'; b <= 'z'; b++ {
+			code := string(a) + string(b)
+			all[KindTor+"-"+code] = &Profile{ID: KindTor + "-" + code, Kind: KindTor, Country: code}
+		}
+	}
+	return all
+}()
+
+// usesTorCountry reports whether the config itself names one of them, or has
+// a country for all of Tor.
+func (c *Config) usesTorCountry() bool {
+	for i := range c.Profiles {
+		if c.Profiles[i].torCountry() != "" {
+			return true
+		}
+	}
+	ids := []string{c.AppProfile}
+	for _, id := range c.Aliases {
+		ids = append(ids, id)
+	}
+	for _, r := range c.Rules {
+		ids = append(ids, r.ProfileID)
+	}
+	for _, id := range ids {
+		if torCountryProfiles[id] != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// torCountry is where a Tor profile's traffic has to leave Tor, "" if anywhere.
+func (p *Profile) torCountry() string {
+	if p.Kind != KindTor {
+		return ""
+	}
+	return strings.ToLower(p.Country)
+}
+
 func (p *Profile) validate() error {
 	needServer := func() error {
 		if p.Host == "" {
@@ -206,7 +257,12 @@ func (p *Profile) validate() error {
 		return nil
 	}
 	switch p.Kind {
-	case KindDirect, KindTor:
+	case KindDirect:
+		return nil
+	case KindTor:
+		if p.Country != "" && !isCountryCode(p.Country) {
+			return fmt.Errorf("%q isn't a country code", p.Country)
+		}
 		return nil
 	case KindSOCKS5, KindHTTP, KindHTTPS:
 		return needServer()

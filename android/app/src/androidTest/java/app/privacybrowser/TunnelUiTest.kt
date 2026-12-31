@@ -191,9 +191,11 @@ class TunnelUiTest {
     private fun chooseProfile(name: String) {
         openMenu()
         tap("Country: ", substring = true)
-        compose.onAllNodesWithText(name, substring = true).fetchSemanticsNodes()
-        // The menu may still show the old name; the list comes last.
-        val nodes = compose.onAllNodesWithText(name, substring = true)
+        // The menu may still show the old name; the list comes last, and
+        // under it the button for Tor countries.
+        val nodes = compose.onAllNodes(
+            androidx.compose.ui.test.hasText(name, substring = true) and !androidx.compose.ui.test.hasTestTag("chooseTorCountry"),
+        )
         nodes[nodes.fetchSemanticsNodes().size - 1].performScrollTo().performClick()
         compose.waitForIdle()
     }
@@ -561,9 +563,15 @@ class TunnelUiTest {
 
     /** What the Tor Project and a country lookup say about the tab's address. */
     private fun torAddress(what: String): Pair<String, String>? {
-        type("https://check.torproject.org/api/ip")
-        waitFor(60) { "IsTor" in text() || onTab { it.loadError } != null }
-        val answer = runCatching { JSONObject(text()) }.getOrNull()
+        var answer: JSONObject? = null
+        // The site itself resets a connection now and then.
+        for (attempt in 1..3) {
+            type("https://check.torproject.org/api/ip")
+            waitFor(60) { "IsTor" in text() || onTab { it.loadError } != null }
+            answer = runCatching { JSONObject(text()) }.getOrNull()
+            if (answer != null) break
+            say("      $what: try $attempt: ${onTab { it.loadError }}")
+        }
         if (answer == null) {
             check(false, "$what: check.torproject.org didn't answer (${onTab { it.loadError }})")
             return null
@@ -573,9 +581,25 @@ class TunnelUiTest {
         waitFor(60) { "country" in text() || onTab { it.loadError } != null }
         // It says T1 for every Tor address, so RIPE is asked where that is.
         val ip = runCatching { JSONObject(text()) }.getOrNull()?.optString("ip").orEmpty()
-        val country = countryOf(ip)
-        say("      $what: ${answer.optString("IP")}, then $ip in $country ${onTab { it.loadError } ?: ""}")
+        val ripe = countryOf(ip)
+        val country = torCountry(ip) ?: ripe
+        say("      $what: ${answer.optString("IP")}, then $ip in $country, $ripe says RIPE ${onTab { it.loadError } ?: ""}")
         return ip to country
+    }
+
+    /**
+     * Where Tor's own country file puts an address, null if it isn't there.
+     * Exits are chosen by that file, and RIPE's differs for some addresses.
+     */
+    private fun torCountry(ip: String): String? {
+        val parts = ip.split(".").mapNotNull { it.toLongOrNull() }
+        if (parts.size != 4) return null
+        val number = parts.fold(0L) { sum, part -> sum * 256 + part }
+        val app = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        return app.assets.open("tor/geoip").bufferedReader().useLines { lines ->
+            lines.filter { !it.startsWith("#") }.map { it.split(",") }
+                .firstOrNull { it.size == 3 && number in it[0].toLong()..it[1].toLong() }?.get(2)
+        }
     }
 
     private fun countryOf(ip: String): String = runCatching {
@@ -601,6 +625,25 @@ class TunnelUiTest {
     private fun closeTorSettings() {
         back()
         closeNetworkSettings()
+    }
+
+    /** Makes a group and gives its first tab. */
+    private fun group(name: String, profileId: String): app.privacybrowser.browser.BrowserTab {
+        val manager = manager
+        lateinit var tab: app.privacybrowser.browser.BrowserTab
+        compose.runOnUiThread {
+            manager.createGroup(name, app.privacybrowser.network.GroupColour.Teal, profileId)
+            tab = manager.selected!!
+        }
+        compose.waitForIdle()
+        return tab
+    }
+
+    private fun checkNothingOpens(what: String) {
+        type("https://api.country.is/")
+        waitFor(60) { "country" in text() || onTab { it.loadError } != null }
+        val answer = runCatching { JSONObject(text()) }.getOrNull()
+        check(answer == null, "$what: nothing opens (${answer ?: onTab { it.loadError }})")
     }
 
     /** The real Tor network, lightly: a handful of small pages. */
@@ -630,6 +673,29 @@ class TunnelUiTest {
         val after = torAddress("After a new address")
         check(before != null && after != null && before.first != after.first, "New Tor address: ${before?.first} becomes ${after?.first}")
         check(after?.second == "NL", "The exit country stays NL after a new address: ${after?.second}")
+        // Two groups in two countries at the same time, whatever the setting
+        // for all of Tor says (NL now).
+        val groups = listOf("DE", "SE").associateWith { code -> group("Group $code", "tor-${code.lowercase()}") }
+        for (code in listOf("DE", "SE", "DE")) {
+            compose.runOnUiThread { manager.select(groups.getValue(code)) }
+            compose.waitForIdle()
+            val place = torAddress("Group in $code")
+            check(place?.second == code, "Group in $code: a site sees ${place?.second}")
+        }
+        // Antarctica has no exit, so nothing may open.
+        group("Antarctica", "tor-aq")
+        checkNothingOpens("Group in a country without exits")
+        compose.runOnUiThread {
+            manager.network.profiles.torEnabled = false
+            manager.applyNetworkChange()
+            manager.select(groups.getValue("DE"))
+        }
+        compose.waitForIdle()
+        checkNothingOpens("Group in DE with Tor off")
+        compose.runOnUiThread {
+            manager.network.profiles.torEnabled = true
+            manager.applyNetworkChange()
+        }
         val asked = events(start).filter { it.kind == "dns" && ("torproject" in it.host || "country.is" in it.host) }
         check(asked.isEmpty(), "The network's DNS isn't asked for sites opened with Tor" + asked.joinToString("") { " ${it.host}" })
         checkOnionStaysInTor()

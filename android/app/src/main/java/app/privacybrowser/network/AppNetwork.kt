@@ -1,6 +1,9 @@
 package app.privacybrowser.network
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import androidx.webkit.WebViewFeature
 import app.privacybrowser.BuildConfig
 
@@ -35,7 +38,10 @@ class AppNetwork(
             apply()
             keepBridgesFresh()
         }
-        tor.onReady = ::keepBridgesFresh
+        tor.onReady = {
+            keepBridgesFresh()
+            loadTorCountries()
+        }
         tor.onRouteChange = { engine.closeConnections(CountryProfile.TOR_ID) }
     }
 
@@ -122,6 +128,21 @@ class AppNetwork(
         true
     }.getOrDefault(false)
 
+    /** Asks Tor where it has exits, at most once an hour. Call on the main thread. */
+    private fun loadTorCountries() {
+        val now = SystemClock.elapsedRealtime()
+        if (countriesAskedAt != 0L && now - countriesAskedAt < COUNTRIES_INTERVAL_MS) return
+        countriesAskedAt = now
+        Thread({
+            val json = runCatching { onecore.Onecore.torExitCountriesJSON() }.getOrNull()
+            Handler(Looper.getMainLooper()).post {
+                if (json != null && json != "[]") profiles.torCountriesJson = json else countriesAskedAt = 0L
+            }
+        }, "onebrowser-tor-countries").start()
+    }
+
+    private var countriesAskedAt = 0L
+
     /** Asks for fresh bridges if that's due and Tor is connected. Call on the main thread, as often as you like. */
     fun keepBridgesFresh() {
         if (tor.state is TorManager.State.Ready && tor.socksPort != 0) refreshBridgesIfDue(tor.socksPort)
@@ -142,6 +163,7 @@ class AppNetwork(
     }
 
     private companion object {
+        const val COUNTRIES_INTERVAL_MS = 3_600_000L
         const val BRIDGES_INTERVAL_MS = 86_400_000L
     }
 }
