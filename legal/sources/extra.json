@@ -138,6 +138,17 @@
     "text": "ipfire-location.txt"
   },
   {
+    "name": "IP Geolocation by DB-IP",
+    "license": "CC BY 4.0",
+    "url": "https://db-ip.com",
+    "platforms": [
+      "ios",
+      "android",
+      "windows"
+    ],
+    "text": "db-ip.txt"
+  },
+  {
     "name": "Android Jetpack (AndroidX, Jetpack Compose, WebKit)",
     "license": "Apache-2.0",
     "url": "https://developer.android.com/jetpack",

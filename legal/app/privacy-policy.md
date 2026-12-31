@@ -1,6 +1,6 @@
 # One Browser Privacy Policy
 
-Effective 26 December 2026
+Effective 31 December 2026
 
 One Browser is made by Ismail Ahmed. This policy covers the One Browser apps for iPhone, iPad, Mac, Android and Windows.
 
@@ -29,6 +29,7 @@ One Browser only connects to the places you choose or that a feature needs:
 - The Tor network, when you use Tor. If you use Tor's bridges, the app connects to the servers those bridges need, and may ask the Tor Project's bridge service (bridges.torproject.org) for current ones: directly when you choose or refresh bridges, and through Tor about once a day on iPhone, iPad, Mac and Android.
 - The private DNS provider you pick (for example Quad9, Cloudflare, Mullvad, AdGuard or NextDNS), which then answers the app's DNS lookups.
 - Cloudflare (www.cloudflare.com/cdn-cgi/trace), only when you test a connection or open "What sites see", to show which IP address and country websites see.
+- ipinfo.io, get.geojs.io and Cloudflare (www.cloudflare.com/cdn-cgi/trace), when you choose a country for Tor: the app asks them which country the Tor exit it's about to use is in, so you get the country you chose. It asks through Tor, so they see the exit's address and not yours, and nothing about you or the page you're opening.
 - GitHub (raw.githubusercontent.com), about once a day, to check for updated ad, tracker and phishing lists and feature switches. This is a plain download that sends nothing about you; like any website, GitHub sees the IP address it comes from.
 - On iPhone, iPad and Mac, pages are drawn by Apple's WebKit, a part of the system. Its own check for fraudulent websites may contact Apple or the safe-browsing service Apple uses; Apple's privacy policy covers it.
 - On Android, pages are drawn by Android System WebView, a part of Android that Google updates. Its Safe Browsing check may contact Google, and WebView may send Google usage and diagnostic data if you allowed that on your phone; Google's privacy policy covers both.

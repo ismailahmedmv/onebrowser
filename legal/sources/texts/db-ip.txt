@@ -1,0 +1,7 @@
+IP Geolocation by DB-IP (https://db-ip.com)
+
+One Browser's list of Tor exits that aren't in the country Tor's own file
+names was made with the help of DB-IP's IP to Country Lite database. The
+database is licensed under Creative Commons Attribution 4.0 International:
+https://creativecommons.org/licenses/by/4.0/legalcode
+Changed: only a comparison of the countries of Tor exits was kept.
