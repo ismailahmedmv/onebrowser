@@ -52,10 +52,10 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: app.onebrowser
         DEVELOPMENT_TEAM: 28N8SZTF84
         CODE_SIGN_STYLE: Automatic
-        MARKETING_VERSION: "0.2.0"
+        MARKETING_VERSION: "0.3.0"
         # The build of this version, from 1. tools/release/release.py writes both. The
         # app shows it; Apple gets it too, except for the Mac (tools/archive_mac.sh).
-        ONEBROWSER_BUILD: "3"
+        ONEBROWSER_BUILD: "1"
         CURRENT_PROJECT_VERSION: "$(ONEBROWSER_BUILD)"
         # Xcode adds the INFOPLIST_KEY_ values below to this file, which holds
         # what has no such setting: web pages may use http ("Continue to Site"

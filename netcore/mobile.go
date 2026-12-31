@@ -15,7 +15,7 @@ import (
 )
 
 // Version of the network engine, shown in the apps' About screens.
-const Version = "0.2.0"
+const Version = "0.3.0"
 
 // EngineVersion returns Version (gomobile can't export constants of every kind).
 func EngineVersion() string { return Version }
