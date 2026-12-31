@@ -89,7 +89,11 @@ final class BrowserUITests: XCTestCase {
     func testCreateTabGroup() {
         XCTAssertTrue(app.buttons["Tabs"].waitForExistence(timeout: 10))
         app.buttons["Tabs"].tap()
-        XCTAssertTrue(app.buttons["New Tab Group"].waitForExistence(timeout: 5))
+        let found = app.buttons["New Tab Group"].waitForExistence(timeout: 5)
+        sleep(20)
+        let seen = app.buttons.allElementsBoundByIndex.map { "[\($0.label)|\($0.identifier)|\($0.frame)|\($0.isHittable)]" }.joined(separator: " ")
+        let bars = app.navigationBars.allElementsBoundByIndex.map(\.debugDescription).joined(separator: "\n")
+        XCTFail("LOOK found=\(found) later=\(app.buttons["New Tab Group"].exists) window=\(app.windows.firstMatch.frame) \(seen) BARS \(bars)")
         app.buttons["New Tab Group"].tap()
         let name = app.textFields["groupName"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
