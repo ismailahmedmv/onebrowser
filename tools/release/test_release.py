@@ -189,6 +189,9 @@ class Steps(unittest.TestCase):
                     waiting_jobs=[job("success"), job("cancelled", 15.5, 0), job("cancelled", 0, 0), job("skipped", 0, 0)])
         self.assertEqual(finish(fake, "a.yml"), {"a.yml": "success"})
         self.assertEqual(fake.log, ["start a.yml", "continue a.yml"])
+        # What GitHub said of 0.3.0's TestFlight run on 31 December 2026.
+        fake = Fake({"a.yml": ["failure", "success"]}, waiting_jobs=[job("success"), job("cancelled", 15.0, 0)])
+        self.assertEqual(finish(fake, "a.yml"), {"a.yml": "success"})
         fake = Fake({"a.yml": ["cancelled"] * 9}, waiting_jobs=[job("cancelled", 15.5, 0)])
         self.assertEqual(finish(fake, "a.yml"), {"a.yml": "cancelled"})
         self.assertEqual(fake.log.count("continue a.yml"), release.RERUNS_WITHOUT_A_MAC)
