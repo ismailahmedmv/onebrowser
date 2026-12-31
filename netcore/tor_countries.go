@@ -937,19 +937,20 @@ func (s *exitSession) entry(ctx context.Context, list *exitList, exit *torRelay)
 		if len(fresh) > 0 {
 			return fresh[rand.IntN(len(fresh))], nil
 		}
-		if built >= 3 || try >= 10 {
-			return nil, errNoEntry
+		if built >= 8 || try >= 10 {
+			return nil, fmt.Errorf("%w (%d circuits, none fits; built %d in %d tries)", errNoEntry, len(paths), built, try)
 		}
 		c := &exitCircuit{built: make(chan struct{})}
 		if err := s.extend(c, ""); err != nil {
 			return nil, fmt.Errorf("%w: %v", errNoEntry, err)
 		}
 		if err := s.await(ctx, c); err == nil {
-			built++
-			continue
+			if built++; built < 3 {
+				continue
+			}
 		}
-		// Several can fail at once when a relay goes or the network changes,
-		// so give it a little longer each time.
+		// Several can fail, or not fit, when a relay goes or the network
+		// changes, so give it a little longer each time.
 		select {
 		case <-time.After(time.Duration(try) * 200 * time.Millisecond):
 		case <-ctx.Done():
