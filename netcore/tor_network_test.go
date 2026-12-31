@@ -270,6 +270,9 @@ func TestTorCountries(t *testing.T) {
 		if place == "" {
 			place = countries[ip]
 		}
+		if place == "silent" {
+			return exitAnswers{}
+		}
 		return exitAnswers{countries: [2]string{place, place}}
 	}
 	e, err := newEngine(config(), nil, func(s string) { t.Log(s) })
@@ -465,6 +468,19 @@ func TestTorCountries(t *testing.T) {
 		if got, _ := TorExitCountriesJSON(); strings.Contains(got, `"de"`) {
 			t.Errorf("still offered: %s", got)
 		}
+		// Nobody answers: Tor's file has to do, and the next page doesn't ask again.
+		forget(map[string]string{"127.12.1.1": "silent"})
+		for range 2 {
+			s.retire("tor-se", nil)
+			if ip, err := visit("tor-se"); err != nil || countries[ip] != "se" {
+				t.Errorf("Sweden, no answers: %s, %v", ip, err)
+			}
+		}
+		asked.Lock()
+		if asked.n["127.12.1.1"] != 1 {
+			t.Errorf("asked %v, want Sweden once", asked.n)
+		}
+		asked.Unlock()
 	})
 
 	t.Run("the country's only exit goes away", func(t *testing.T) {

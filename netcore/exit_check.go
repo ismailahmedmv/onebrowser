@@ -36,6 +36,9 @@ const (
 const (
 	// exitCheckLife is how long an exit's verdict counts.
 	exitCheckLife = 24 * time.Hour
+	// exitSilence is how long an exit isn't asked about again after nobody
+	// answered, so pages don't keep waiting if the services are gone.
+	exitSilence = 10 * time.Minute
 	// exitChecks is how many new exits a connection looks at for a good one.
 	exitChecks = 4
 	// exitListLife is how long exit_countries.txt can rule exits out. Their
@@ -51,8 +54,6 @@ type exitAnswers struct {
 	countries  [2]string // from the lookup services, lower case
 	datacentre string    // Cloudflare's, as an airport: "HKG"
 }
-
-func (a exitAnswers) none() bool { return a == exitAnswers{} }
 
 // judgeExit weighs the answers, together with what exit_countries.txt says.
 func judgeExit(country string, a exitAnswers, listed string) verdict {

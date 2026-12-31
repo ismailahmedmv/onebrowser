@@ -153,6 +153,14 @@ func (c *countryExits) judged(ip, country string) verdict {
 	return exitUnknown
 }
 
+// silent reports whether nobody answered about an exit just before.
+func (c *countryExits) silent(ip, country string) bool {
+	c.checkMu.Lock()
+	defer c.checkMu.Unlock()
+	k, ok := c.checks[ip+" "+country]
+	return ok && k.verdict == exitUnknown && time.Since(k.at) < exitSilence
+}
+
 func (c *countryExits) judge(ip, country string, v verdict) {
 	c.checkMu.Lock()
 	defer c.checkMu.Unlock()
@@ -753,18 +761,19 @@ func (s *exitSession) circuit(ctx context.Context, o *countryOutbound, port stri
 // check asks which country sites see behind a circuit, and remembers it. If
 // nobody answers, the exit counts as what the app's own list says.
 func (s *exitSession) check(ctx context.Context, o *countryOutbound, c *exitCircuit, exit *torRelay) verdict {
-	about := *o
-	about.only = c
 	listed := exitDoubts[exit.ip+" "+o.country]
-	answers := askExit(ctx, about.Dial)
-	v := judgeExit(o.country, answers, listed)
-	if v == exitUnknown {
-		if listed != "" {
-			return exitUnsure
+	v := exitUnknown
+	if !o.exits.silent(exit.ip, o.country) {
+		about := *o
+		about.only = c
+		v = judgeExit(o.country, askExit(ctx, about.Dial), listed)
+		if ctx.Err() == nil {
+			o.exits.judge(exit.ip, o.country, v)
 		}
-		return exitUnknown
 	}
-	o.exits.judge(exit.ip, o.country, v)
+	if v == exitUnknown && listed != "" {
+		return exitUnsure
+	}
 	return v
 }
 

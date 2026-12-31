@@ -124,13 +124,18 @@ Take a line out when someone has tried it, and say here if it failed.
   Tor's control port, with Tor's own first two relays, and closes any connection
   that isn't on a circuit ending in that country. No exit there means the page
   doesn't open. The country is where Tor's country file puts the exit's address,
-  except where `netcore/exit_countries.txt` says that's wrong;
-  a few exits send traffic out from another one, as with Tor's own setting. The
+  but that file is wrong for some exits, so the engine asks through each new exit
+  which country sites see (`netcore/exit_check.go`: two lookup services and
+  Cloudflare's data centre, once a day for an exit) and takes another exit if
+  it's a different one. If nobody answers, `netcore/exit_countries.txt` (for 180
+  days after it was made) and Tor's file have to do. Lookup sites can still
+  disagree with each other. The
   exit country in Settings goes the same way, because Tor itself keeps using some
   circuits of the country before after its `ExitNodes` changes (seen on the real
   network on 29 December 2026). `TestTorCountries` checks
   all this against a small Tor network of real tor programs, and
-  `TestRealTorCountries` on the real one (Tunnel tests, app `engine`); bridges
+  `TestRealTorCountries` and `TestRealTorEveryCountry`, which goes through every
+  country there is, on the real one (Tunnel tests, app `engine`); bridges
   aren't in them.
 - A site rule to a server or Tor moves the whole tab, so everything the site's
   page loads goes along (`ruleAfter` in each app). It stays there while the page
