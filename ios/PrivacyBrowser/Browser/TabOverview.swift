@@ -76,7 +76,15 @@ struct TabOverview: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Group", systemImage: "plus.square.on.square") { showNewGroup = true }
+                    // Named on the text too: an iPad with iOS 26 shows only the
+                    // icon and then doesn't use the button's own label.
+                    Button { showNewGroup = true } label: {
+                        Label {
+                            Text("Group").accessibilityLabel("New Tab Group")
+                        } icon: {
+                            Image(systemName: "plus.square.on.square")
+                        }
+                    }
                         .labelStyle(.titleAndIcon)
                         .accessibilityLabel("New Tab Group")
                 }
