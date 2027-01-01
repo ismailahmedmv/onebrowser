@@ -81,7 +81,9 @@ final class TunnelTests: XCTestCase {
         let around = Set(seen.filter { ($0.host ?? "").contains(mark) && $0.exit != through && $0.kind != "doh" && !isKnown($0) }
             .map { "\n        \($0.kind) \($0.exit ?? "") \($0.host ?? "") \($0.note ?? "")" })
         await check(around.isEmpty, "\(what): nothing goes around the profile" + around.sorted().joined())
-        let udp = seen.filter { $0.kind == "udp" }.compactMap(\.host)
+        // The tab without a profile in test06Leaks may still try WebTransport
+        // then. Only packets that name one of its sites are left out.
+        let udp = seen.filter { $0.kind == "udp" && !($0.note ?? "").hasSuffix("-open.lab.test") }.map { "\($0.host ?? "") \($0.note ?? "")" }
         await check(udp.isEmpty, "\(what): no WebRTC or QUIC packets \(udp)")
     }
 

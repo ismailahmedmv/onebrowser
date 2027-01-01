@@ -91,7 +91,7 @@ function Only-Through([string] $Through, [int] $After, [string] $Mark, [string] 
   $around = @($seen | Where-Object { "$($_.host)".Contains($Mark) -and $_.exit -ne $Through -and $_.kind -ne 'doh' } |
     ForEach-Object { "`n        $($_.kind) $($_.exit) $($_.host) $($_.note)" } | Sort-Object -Unique)
   Check ($around.Count -eq 0) "${What}: nothing goes around the profile$around"
-  $udp = @($seen | Where-Object { $_.kind -eq 'udp' } | ForEach-Object { $_.host })
+  $udp = @($seen | Where-Object { $_.kind -eq 'udp' } | ForEach-Object { "$($_.host) $($_.note)" })
   Check ($udp.Count -eq 0) "${What}: no WebRTC or QUIC packets $udp"
 }
 function Probe([string] $Id, [string] $Through) {
