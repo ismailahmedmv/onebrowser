@@ -140,7 +140,7 @@ jobs:
         with:
           go-version-file: netcore/go.mod
           cache-dependency-path: netcore/go.sum
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: windows/global.json
       - name: Build the app
